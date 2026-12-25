@@ -10,7 +10,22 @@
 ![LLM](https://img.shields.io/badge/Local%20LLM-Qwen2.5--7B%20LoRA%20(SFT%2BDPO)-7B61FF?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
+<br/>
+<br/>
+
+<img src="docs/images/ui_home.png" alt="P4-Jarvis 10.1-inch LVGL Home UI" width="88%">
+
 </div>
+
+---
+
+## 实机与界面展示
+
+| 10.1 寸中控主界面 (LVGL) | AI 多模态大脑工作台 |
+| :---: | :---: |
+| ![10.1寸中控主界面](docs/images/ui_home.png) | ![AI多模态大脑工作台](docs/images/ui_ai_workbench.png) |
+| **音频工作台 (ES8311 + 8Ω 2W 功放)** | **10.1 寸真机实拍 · 4G 射频雷达实验室** |
+| ![音频工作台](docs/images/ui_audio_workbench.png) | ![4G射频雷达实拍](docs/images/hardware_rf_radar.jpg) |
 
 ---
 
@@ -91,8 +106,6 @@ flowchart LR
 | SFT 监督微调 Loss 曲线 | DPO 偏好对齐 Loss 曲线 |
 | :---: | :---: |
 | ![SFT Training Loss](lora_finetune_kit/sft_training_loss.png) | ![DPO Training Loss](lora_finetune_kit/dpo_training_loss.png) |
-
-> **提示**：你可以在 `docs/` 或 `assets/` 中放入自己的 ESP32-P4 10.1 寸实拍图并替换到此处，展示真实硬件运行效果！
 
 ---
 
