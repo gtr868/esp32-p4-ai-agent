@@ -144,6 +144,8 @@ flowchart LR
 | PC AI 网关主机 | Windows 10/11 PC（本地运行 `xiaop-7b` 建议 8GB+ 显存 GPU） | 必需 |
 | 射频雷达伴侣节点 | 任意 ESP32-S3 开发板（插至开发板 USB Host 口，刷入上游 NoModem `cell_scan`） | 可选 |
 
+> 完整引脚定义、16MB Flash 分区表、免编译一键烧录与常见排错见 **[硬件接线与排错指南 (docs/HARDWARE_GUIDE.md)](docs/HARDWARE_GUIDE.md)**。
+
 ---
 
 ## 仓库目录结构
@@ -221,6 +223,9 @@ pip install -r requirements.txt
 
 # 2. 复制配置文件模板并填入你的 API Key 与开发板 IP
 copy config.example.json config.json
+
+# 3. 运行一键环境自检（检查依赖、配置、Ollama 与开发板连通性）
+python check_env.py
 ```
 
 编辑 `pc_ai_gateway/config.json`：

@@ -19,10 +19,16 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install Python gateway dependencies
+        run: pip install -r pc_ai_gateway/requirements.txt
+
       - name: Syntax-check all Python scripts
         run: |
-          python -m py_compile pc_ai_gateway/*.py lora_finetune_kit/*.py
+          python -m py_compile pc_ai_gateway/*.py pc_ai_gateway/tests/*.py lora_finetune_kit/*.py
           echo "All Python scripts compiled cleanly."
+
+      - name: Run unit test suite
+        run: python -m unittest discover -s pc_ai_gateway/tests -v
 
       - name: Validate JSON configuration and datasets
         run: |

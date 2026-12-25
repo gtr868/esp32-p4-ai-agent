@@ -136,6 +136,8 @@ Two-stage **SFT + DPO** LoRA fine-tuning on **Qwen2.5-7B-Instruct** using `lora_
 | Host Gateway PC | Windows 10/11 PC (8GB+ GPU recommended for local `xiaop-7b`) | Required |
 | Companion RF Node | Any ESP32-S3 board plugged into USB Host port (flashed with upstream NoModem `cell_scan`) | Optional |
 
+> For detailed pinout, 16MB Flash layout, zero-compile flashing, and troubleshooting FAQ, see **[docs/HARDWARE_GUIDE.md](docs/HARDWARE_GUIDE.md)** and **[CHANGELOG.md](CHANGELOG.md)**.
+
 ---
 
 ## Quick Start
@@ -161,6 +163,7 @@ Connect the board to Wi-Fi (or Ethernet) from the 10.1" screen and note its LAN 
 cd pc_ai_gateway
 pip install -r requirements.txt
 copy config.example.json config.json
+python check_env.py
 ```
 
 Fill in your OpenAI-compatible API endpoint / Ollama URL and `board_ip` inside `pc_ai_gateway/config.json`, then launch:
