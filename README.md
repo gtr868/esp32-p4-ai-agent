@@ -13,19 +13,19 @@
 <br/>
 <br/>
 
-<img src="docs/images/ui_home.png" alt="P4-Jarvis 10.1-inch LVGL Home UI" width="88%">
+<img src="docs/images/ui_home.png" alt="ESP32-P4 10.1-inch LVGL Smart Home UI" width="86%">
 
 </div>
 
 ---
 
-## 实机与界面展示
+## 实机与界面展示（全新浅色智行风 UI）
 
-| 10.1 寸中控主界面 (LVGL) | AI 多模态大脑工作台 |
+| 10.1 寸大屏智控首页 (LVGL) | PC 端 AI Agent Web 控制台 |
 | :---: | :---: |
-| ![10.1寸中控主界面](docs/images/ui_home.png) | ![AI多模态大脑工作台](docs/images/ui_ai_workbench.png) |
-| **音频工作台 (ES8311 + 8Ω 2W 功放)** | **10.1 寸真机实拍 · 4G 射频雷达实验室** |
-| ![音频工作台](docs/images/ui_audio_workbench.png) | ![4G射频雷达实拍](docs/images/hardware_rf_radar.jpg) |
+| ![10.1寸大屏智控首页](docs/images/ui_home.png) | ![PC端AI Agent控制台](docs/images/ui_web_console.png) |
+| **多步自主操控 Agent（视觉看屏 + 工具调用）** | **10.1 寸真机实拍 · 4G 射频雷达实验室** |
+| ![自主操控Agent演示](docs/images/ui_agent_tools.jpg) | ![4G射频雷达实拍](docs/images/hardware_rf_radar.jpg) |
 
 ---
 
@@ -55,7 +55,7 @@
 ```mermaid
 flowchart LR
     subgraph Hardware["ESP32-P4 硬件终端 (ESP-IDF + LVGL)"]
-        UI["10.1&quot; MIPI-DSI 触控屏"]
+        UI["10.1 寸 MIPI-DSI 触控屏"]
         CAM["OV5647 MIPI-CSI 摄像头"]
         AUD["麦克风 / 8Ω 喇叭"]
         NET["ESP32-C6 Wi-Fi 6 / RMII 以太网"]
@@ -63,11 +63,11 @@ flowchart LR
         UI <--> NET
         CAM --> NET
         AUD <--> NET
-        S3 -. UART/USB .-> NET
+        S3 -.->|UART / USB| NET
     end
 
     subgraph Gateway["PC AI Agent 中转网关 (Python :8765)"]
-        SRV["server.py + Web 控制台 (index.html)"]
+        SRV["server.py + Web 控制台"]
         STT["本地唤醒 / 语音识别 (local_stt.py)"]
         TTS["热启动 TTS (speech_worker.py)"]
         AGT["自主控制 Agent (tools_agent / android_agent)"]
@@ -89,7 +89,7 @@ flowchart LR
         MOB["Android / HarmonyOS 平板手机"]
     end
 
-    NET <== "HTTP / WebSocket (LAN)" ==> SRV
+    NET <==>|HTTP / WebSocket| SRV
     SRV <--> OLLAMA
     SRV <--> CLOUD
     SRV <--> MUSE
@@ -125,7 +125,7 @@ flowchart LR
 ## 仓库目录结构
 
 ```text
-p4-jarvis/
+esp32-p4-ai-agent/
 ├── CMakeLists.txt              # ESP-IDF 顶层构建配置
 ├── partitions.csv              # ESP32-P4 Flash 分区表
 ├── sdkconfig.defaults          # ESP-IDF 默认配置
@@ -175,8 +175,8 @@ p4-jarvis/
 请先安装 **ESP-IDF v5.5.5+ / v6.1** 开发环境，然后执行：
 
 ```bash
-git clone https://github.com/lou8989898989-sys/p4-jarvis.git
-cd p4-jarvis
+git clone https://github.com/lou8989898989-sys/esp32-p4-ai-agent.git
+cd esp32-p4-ai-agent
 
 idf.py set-target esp32p4
 idf.py build
