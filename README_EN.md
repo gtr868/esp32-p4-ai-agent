@@ -6,7 +6,7 @@
 
 [简体中文](README.md) | **English**
 
-[![CI](https://github.com/lou8989898989-sys/esp32-p4-ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/lou8989898989-sys/esp32-p4-ai-agent/actions/workflows/ci.yml)
+[![CI](https://github.com/gtr868/esp32-p4-ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/gtr868/esp32-p4-ai-agent/actions/workflows/ci.yml)
 ![MCU](https://img.shields.io/badge/MCU-ESP32--P4%20(RISC--V%20400MHz)-E7352C?style=flat-square&logo=espressif&logoColor=white)
 ![ESP-IDF](https://img.shields.io/badge/ESP--IDF-v5.5%20%2F%20v6.1-00979D?style=flat-square)
 ![Python](https://img.shields.io/badge/PC%20Gateway-Python%203.9%2B-3776AB?style=flat-square&logo=python&logoColor=white)
@@ -147,7 +147,7 @@ Two-stage **SFT + DPO** LoRA fine-tuning on **Qwen2.5-7B-Instruct** using `lora_
 Requires **ESP-IDF v5.5.5+ / v6.1**:
 
 ```bash
-git clone https://github.com/lou8989898989-sys/esp32-p4-ai-agent.git
+git clone https://github.com/gtr868/esp32-p4-ai-agent.git
 cd esp32-p4-ai-agent
 
 idf.py set-target esp32p4

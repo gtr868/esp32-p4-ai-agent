@@ -6,7 +6,7 @@
 
 **简体中文** | [English](README_EN.md)
 
-[![CI](https://github.com/lou8989898989-sys/esp32-p4-ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/lou8989898989-sys/esp32-p4-ai-agent/actions/workflows/ci.yml)
+[![CI](https://github.com/gtr868/esp32-p4-ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/gtr868/esp32-p4-ai-agent/actions/workflows/ci.yml)
 ![MCU](https://img.shields.io/badge/MCU-ESP32--P4%20(RISC--V%20400MHz)-E7352C?style=flat-square&logo=espressif&logoColor=white)
 ![ESP-IDF](https://img.shields.io/badge/ESP--IDF-v5.5%20%2F%20v6.1-00979D?style=flat-square)
 ![Python](https://img.shields.io/badge/PC%20Gateway-Python%203.9%2B-3776AB?style=flat-square&logo=python&logoColor=white)
@@ -203,7 +203,7 @@ esp32-p4-ai-agent/
 请先安装 **ESP-IDF v5.5.5+ / v6.1** 开发环境，然后执行：
 
 ```bash
-git clone https://github.com/lou8989898989-sys/esp32-p4-ai-agent.git
+git clone https://github.com/gtr868/esp32-p4-ai-agent.git
 cd esp32-p4-ai-agent
 
 idf.py set-target esp32p4
@@ -271,7 +271,7 @@ ollama create xiaop-7b -f Modelfile
 
 ## 参与贡献与致谢
 
-欢迎通过 [Issues](https://github.com/lou8989898989-sys/esp32-p4-ai-agent/issues) 或 Pull Request 参与改进，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+欢迎通过 [Issues](https://github.com/gtr868/esp32-p4-ai-agent/issues) 或 Pull Request 参与改进，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 * [Espressif ESP-IDF](https://github.com/espressif/esp-idf) & [Waveshare ESP32-P4 Platform](https://www.waveshare.net/wiki/ESP32-P4-WIFI6-DEV-KIT)
 * [LVGL](https://github.com/lvgl/lvgl) 嵌入式图形库
