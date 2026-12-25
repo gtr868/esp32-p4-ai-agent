@@ -1,0 +1,35 @@
+name: Bug Report / 问题反馈
+description: 反馈固件编译、PC 网关运行或硬件适配中遇到的问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述 / What happened?
+      description: 清晰描述遇到的现象与预期结果
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: 所属模块 / Component
+      options:
+        - ESP32-P4 Firmware (main/)
+        - PC AI Gateway (pc_ai_gateway/)
+        - LoRA Fine-Tuning Kit (lora_finetune_kit/)
+        - Documentation / README
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境信息 / Environment
+      placeholder: "例如：Waveshare ESP32-P4-WIFI6-DEV-KIT + ESP-IDF v6.1 + Windows 11 + Python 3.11"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 串口或终端日志 / Logs (请务必打码 API Key！)
+      render: shell

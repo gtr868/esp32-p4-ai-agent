@@ -1,0 +1,88 @@
+name: CI Checks
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  gateway-and-security-check:
+    name: Python Gateway, JSON & Secret Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Syntax-check all Python scripts
+        run: |
+          python -m py_compile pc_ai_gateway/*.py lora_finetune_kit/*.py
+          echo "All Python scripts compiled cleanly."
+
+      - name: Validate JSON configuration and datasets
+        run: |
+          python - <<'EOF'
+          import json, pathlib
+          json_files = [
+              "pc_ai_gateway/config.example.json",
+              "lora_finetune_kit/dataset_info_snippet.json",
+              "lora_finetune_kit/xiaop_dataset.json",
+              "lora_finetune_kit/xiaop_dataset_full.json",
+              "lora_finetune_kit/xiaop_dpo.json",
+          ]
+          for f in json_files:
+              p = pathlib.Path(f)
+              assert p.exists(), f"Missing expected file: {f}"
+              json.loads(p.read_text(encoding="utf-8"))
+              print(f"OK JSON: {f}")
+          EOF
+
+      - name: Secret & large-file guard
+        run: |
+          python - <<'EOF'
+          import pathlib, re, sys
+
+          forbidden_files = [
+              "pc_ai_gateway/config.json",
+              "pc_ai_gateway/muse_pairing.json",
+              "pc_ai_gateway/muse_identity.json",
+          ]
+          for f in forbidden_files:
+              if pathlib.Path(f).exists():
+                  print(f"ERROR: Secret file must not be committed: {f}")
+                  sys.exit(1)
+
+          secret_rx = re.compile(r"(sk-[A-Za-z0-9_.-]{16,}|mgst_[A-Za-z0-9_.-]{12,}|muse-secret-[A-Za-z0-9_.-]{12,})")
+          for p in pathlib.Path(".").rglob("*"):
+              if not p.is_file() or ".git" in p.parts:
+                  continue
+              size_mb = p.stat().st_size / (1024 * 1024)
+              if size_mb > 10.0:
+                  print(f"ERROR: File exceeds 10MB CI limit: {p} ({size_mb:.2f} MB)")
+                  sys.exit(1)
+              if p.suffix.lower() in {".py", ".c", ".h", ".json", ".yaml", ".yml", ".md", ".bat", ".ps1"} and size_mb < 1.0:
+                  txt = p.read_text(encoding="utf-8", errors="ignore")
+                  if secret_rx.search(txt):
+                      print(f"ERROR: Possible live API key detected in {p}")
+                      sys.exit(1)
+          print("Security and size guard passed.")
+          EOF
+
+  firmware-layout-check:
+    name: ESP-IDF Project Structure Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify ESP-IDF project files
+        run: |
+          for f in CMakeLists.txt partitions.csv sdkconfig.defaults dependencies.lock main/CMakeLists.txt main/idf_component.yml main/main.c; do
+            test -f "$f" || { echo "Missing required ESP-IDF file: $f"; exit 1; }
+          done
+          echo "ESP-IDF project layout verified."

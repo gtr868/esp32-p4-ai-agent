@@ -1,0 +1,17 @@
+name: Feature Request / 功能建议
+description: 提出新功能想法、新开发板适配或新 AI 引擎接入建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: 功能设想 / Describe the feature
+      description: 说明你想增加的能力以及使用场景
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: 建议实现方案 / Proposed approach (Optional)
+      description: 如果有具体的硬件接口、协议或代码思路，欢迎补充
