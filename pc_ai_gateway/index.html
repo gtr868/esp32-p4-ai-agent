@@ -1,0 +1,1250 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小P 智行中控 (P4-Jarvis) · AI Agent 控制台 &amp; 音乐点歌台</title>
+<style>
+:root{
+  --bg:#f5f6fa;
+  --card:#ffffff;
+  --ink:#1b1f2e;
+  --ink2:#5d6578;
+  --muted:#949cb0;
+  --line:#eceff6;
+  --rose:#e83a82;
+  --violet:#a855f7;
+  --grad:linear-gradient(135deg,#ec3b83 0%,#cf48c4 55%,#9b5cf6 100%);
+  --grad-soft:linear-gradient(135deg,#fff0f6 0%,#f5f0ff 100%);
+  --plum:#3a3248;
+  --plum-hover:#4b405d;
+  --green:#2ec96a;
+  --lime-grad:linear-gradient(90deg,#7ee045 0%,#34c759 100%);
+  --shadow:0 10px 30px rgba(27,31,46,0.055);
+  --shadow-sm:0 4px 14px rgba(27,31,46,0.045);
+  --radius:24px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;min-height:100%}
+body{
+  font-family:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  color:var(--ink);
+  background:
+    radial-gradient(680px 420px at 8% 0%,rgba(244,210,255,0.52) 0%,rgba(244,210,255,0) 70%),
+    radial-gradient(620px 380px at 92% 2%,rgba(255,212,232,0.48) 0%,rgba(255,212,232,0) 68%),
+    radial-gradient(540px 360px at 52% 16%,rgba(218,248,238,0.42) 0%,rgba(218,248,238,0) 72%),
+    var(--bg);
+  background-attachment:fixed;
+  -webkit-font-smoothing:antialiased;
+}
+.shell{max-width:1340px;margin:0 auto;padding:16px 20px 34px}
+
+/* Top Floating Glass Header (AIMA style) */
+.topbar{
+  position:sticky;top:12px;z-index:40;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
+  padding:12px 18px;margin-bottom:18px;
+  background:rgba(255,255,255,0.84);
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  border:1px solid rgba(255,255,255,0.95);
+  border-radius:24px;
+  box-shadow:0 8px 28px rgba(34,39,66,0.06);
+}
+.brand{display:flex;align-items:center;gap:12px}
+.brand-logo{
+  width:44px;height:44px;border-radius:50%;overflow:hidden;
+  background:var(--grad);color:#fff;padding:2px;
+  display:flex;align-items:center;justify-content:center;
+  font-weight:800;font-size:15px;letter-spacing:-0.5px;
+  box-shadow:0 6px 16px rgba(232,58,130,0.28);
+  flex-shrink:0;
+}
+.brand-logo img{width:100%;height:100%;object-fit:cover;border-radius:50%;background:#fff;display:block}
+.brand h1{margin:0;font-size:18px;font-weight:800;color:var(--ink);letter-spacing:0.2px}
+.brand .sub{font-size:12px;color:var(--muted);margin-top:2px}
+
+/* AIMA Segmented Pill Navigation */
+.nav-tabs{
+  display:flex;align-items:center;gap:6px;
+  background:#f2f4f9;padding:5px;border-radius:999px;
+}
+.nav-tab{
+  border:none;background:transparent;color:var(--ink2);
+  padding:8px 16px;border-radius:999px;font-size:13px;font-weight:700;
+  cursor:pointer;transition:all .18s ease;display:inline-flex;align-items:center;gap:6px;
+}
+.nav-tab:hover{color:var(--ink);background:rgba(255,255,255,0.6)}
+.nav-tab.active{
+  background:var(--grad);color:#fff;
+  box-shadow:0 6px 16px rgba(232,58,130,0.26);
+}
+
+.pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pill{
+  padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;
+  background:#f3f5fa;color:var(--ink2);border:1px solid #e7ebf4;
+  display:inline-flex;align-items:center;gap:6px;
+}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:#b8c0d4}
+.pill.ok{background:#edfbf2;color:#14804a;border-color:#c6f3d8}
+.pill.ok::before{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,0.18)}
+.pill.gw{background:#f4f1ff;color:#6d35d8;border-color:#e4d9ff}
+.pill.gw::before{background:#9b5cf6}
+.pill.hf{background:#fff0f6;color:#d62976;border-color:#ffd4e6}
+.pill.hf::before{background:#ec3b83}
+
+/* Tab Panels */
+.tab-panel{display:none;animation:fadeUp .22s ease}
+.tab-panel.active{display:block}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* Home Layout: Left AIMA Hero Device Card + Right AI Chat Studio */
+.home-grid{display:grid;grid-template-columns:430px 1fr;gap:18px;align-items:start}
+@media(max-width:1080px){.home-grid{grid-template-columns:1fr}}
+
+.card{
+  background:var(--card);
+  border-radius:var(--radius);
+  padding:20px;
+  border:1px solid rgba(255,255,255,0.95);
+  box-shadow:var(--shadow);
+  display:flex;flex-direction:column;gap:14px;
+}
+.card-hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.card-title{margin:0;font-size:16px;font-weight:800;color:var(--ink);display:flex;align-items:center;gap:8px}
+.card-sub{font-size:12px;color:var(--muted)}
+
+/* ===== AIMA Hero Device Cockpit Card (Left) ===== */
+.aima-hero{
+  background:linear-gradient(180deg,#fdfbff 0%,#ffffff 34%,#ffffff 100%);
+  position:relative;overflow:hidden;
+}
+.aima-hero::before{
+  content:"";position:absolute;top:-60px;right:-60px;width:220px;height:220px;border-radius:50%;
+  background:radial-gradient(circle,rgba(236,59,131,0.12) 0%,rgba(168,85,247,0.04) 55%,transparent 72%);
+  pointer-events:none;
+}
+.device-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;position:relative;z-index:1}
+.device-name{font-size:19px;font-weight:800;color:var(--ink);display:flex;align-items:center;gap:8px}
+.device-tag{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--grad-soft);color:var(--rose);border:1px solid #ffd8e8}
+.telemetry-row{display:flex;align-items:flex-end;gap:18px;margin-top:4px;position:relative;z-index:1}
+.metric-big{display:flex;align-items:baseline;gap:4px}
+.metric-num{font-size:34px;font-weight:800;line-height:1;letter-spacing:-1px;color:var(--ink);font-variant-numeric:tabular-nums}
+.metric-unit{font-size:12px;font-weight:700;color:var(--ink2)}
+.battery-pill-wrap{display:flex;flex-direction:column;gap:5px;flex:1}
+.battery-meta{display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--ink2)}
+.battery-track{height:10px;border-radius:999px;background:#edf1f7;overflow:hidden;padding:1px}
+.battery-fill{height:100%;width:84%;border-radius:999px;background:var(--lime-grad);transition:width .35s ease}
+
+/* Hero Visual Stage + AIMA Right Floating Icon Column */
+.stage-wrap{position:relative;display:flex;gap:10px;align-items:center}
+.stage-frame{
+  flex:1;min-height:232px;border-radius:22px;overflow:hidden;position:relative;
+  background:#ffffff;
+  border:1px solid #eef0f7;
+  box-shadow:inset 0 0 36px rgba(236,59,131,0.04);
+  display:flex;align-items:center;justify-content:center;
+}
+.preview-img{
+  width:100%;height:232px;object-fit:contain;display:block;
+  cursor:crosshair;position:relative;z-index:2;transition:opacity .25s ease;
+}
+.stage-placeholder{
+  position:absolute;inset:0;z-index:1;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  padding:10px 14px 12px;text-align:center;color:var(--ink2);
+  background:radial-gradient(circle at 50% 45%,#ffffff 55%,#f8f6fc 100%);
+  transition:opacity .25s ease;
+}
+.mascot-img{
+  width:162px;height:162px;object-fit:contain;border-radius:20px;
+  animation:mascotFloat 3.6s ease-in-out infinite;
+  transition:transform .25s ease,opacity .25s ease;
+  user-select:none;-webkit-user-drag:none;
+}
+@keyframes mascotFloat{
+  0%,100%{transform:translateY(0px)}
+  50%{transform:translateY(-6px)}
+}
+.mascot-pill{
+  font-size:12px;font-weight:800;padding:4px 12px;border-radius:999px;
+  background:var(--grad-soft);color:var(--rose);border:1px solid #ffd8e8;
+  display:inline-flex;align-items:center;gap:5px;
+}
+.mascot-pill.stitch{background:#eef6ff;color:#1d4ed8;border-color:#bfdbfe}
+.stage-placeholder .st-s{font-size:11px;color:var(--muted);line-height:1.35}
+
+.float-rail{display:flex;flex-direction:column;gap:10px}
+.rail-btn{
+  width:42px;height:42px;border-radius:50%;padding:0;
+  border:1px solid #edf0f7;background:#ffffff;color:var(--ink);
+  box-shadow:var(--shadow-sm);display:flex;align-items:center;justify-content:center;
+  font-size:16px;cursor:pointer;transition:all .16s ease;
+}
+.rail-btn:hover{transform:translateY(-2px);border-color:#f4b6d2;color:var(--rose)}
+.rail-btn.active{background:var(--grad);color:#fff;border-color:transparent;box-shadow:0 6px 14px rgba(232,58,130,0.3)}
+
+/* AIMA Signature Action Row: [Circle] [Circle] [Dark Plum Capsule Switch] */
+.aima-action-bar{
+  display:grid;grid-template-columns:auto auto 1fr;gap:12px;align-items:center;
+  padding:6px 0;
+}
+.circle-act{display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;background:none;border:none;padding:0;color:var(--ink2)}
+.circle-act .c-ico{
+  width:52px;height:52px;border-radius:50%;
+  background:#f5f6fa;border:1px solid #eaedf5;
+  display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--ink);
+  box-shadow:0 4px 12px rgba(27,31,46,0.04);transition:all .16s ease;
+}
+.circle-act:hover .c-ico{background:#fff;border-color:#f3bfd6;transform:translateY(-2px);box-shadow:0 8px 18px rgba(232,58,130,0.12)}
+.circle-act span{font-size:11px;font-weight:700;color:var(--ink2)}
+
+.plum-capsule-wrap{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.plum-capsule{
+  height:52px;border-radius:999px;border:none;padding:5px 16px 5px 6px;
+  background:#f4f5f9;color:var(--ink);
+  display:flex;align-items:center;gap:10px;cursor:pointer;
+  box-shadow:inset 0 1px 3px rgba(27,31,46,0.06);
+  transition:all .22s ease;font-weight:700;font-size:13px;
+}
+.plum-capsule .p-knob{
+  width:42px;height:42px;border-radius:50%;background:var(--plum);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-size:17px;
+  box-shadow:0 4px 12px rgba(58,50,72,0.28);flex-shrink:0;transition:all .22s ease;
+}
+.plum-capsule.on{
+  background:var(--plum);color:#ffffff;
+  box-shadow:0 8px 20px rgba(58,50,72,0.26);
+}
+.plum-capsule.on .p-knob{background:var(--grad);box-shadow:0 4px 12px rgba(232,58,130,0.4)}
+.plum-cap-sub{text-align:center;font-size:11px;font-weight:600;color:var(--muted)}
+
+/* AIMA 4-Column Quick Mode Dock */
+.mode-dock{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:8px;
+  padding-top:10px;border-top:1px solid var(--line);
+}
+.mode-item{
+  background:transparent;border:1px solid transparent;border-radius:16px;
+  padding:10px 6px;display:flex;flex-direction:column;align-items:center;gap:5px;
+  cursor:pointer;color:var(--ink2);font-size:12px;font-weight:700;transition:all .15s ease;
+}
+.mode-item .m-ico{font-size:20px;line-height:1}
+.mode-item:hover{background:#f7f4ff;color:var(--rose);border-color:#f2dffb}
+
+/* AIMA "当前位置 / 设备链路" Strip Card */
+.loc-card{
+  background:linear-gradient(135deg,#f8f9fd 0%,#f2f6fc 100%);
+  border:1px solid #eaedf6;border-radius:18px;padding:12px 14px;
+  display:flex;flex-direction:column;gap:6px;
+}
+.loc-hdr{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800;color:var(--ink)}
+.loc-pin{
+  display:inline-flex;align-items:center;gap:5px;color:var(--rose);font-weight:700;font-size:12px;
+}
+.loc-row{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+.loc-row .k{color:var(--muted)}.loc-row .v{color:var(--ink);font-weight:700;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:72%}
+
+/* AIMA Pastel 2x2 Bento Service Grid */
+.bento-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.bento{
+  border-radius:20px;padding:14px 16px;cursor:pointer;border:1px solid transparent;
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  transition:transform .16s ease,box-shadow .16s ease;text-align:left;
+}
+.bento:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(27,31,46,0.06)}
+.bento.pink{background:linear-gradient(135deg,#fff1f7 0%,#ffe7f2 100%);border-color:#ffd8ea}
+.bento.lav{background:linear-gradient(135deg,#f5f1ff 0%,#ece6ff 100%);border-color:#dfd6ff}
+.bento.sky{background:linear-gradient(135deg,#eef8ff 0%,#e2f2ff 100%);border-color:#cfe9ff}
+.bento.warm{background:linear-gradient(135deg,#fff8ec 0%,#ffefd9 100%);border-color:#fde3bf}
+.bento .bt-t{font-size:14px;font-weight:800;color:var(--ink)}
+.bento .bt-s{font-size:11px;color:var(--ink2);margin-top:3px;line-height:1.35}
+.bento .bt-ico{
+  width:38px;height:38px;border-radius:14px;background:rgba(255,255,255,0.85);
+  display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0;
+  box-shadow:0 4px 10px rgba(27,31,46,0.05);
+}
+
+/* ===== Right Column: Light-Luxury AI Chat Studio ===== */
+.chat-card{min-height:748px;display:flex;flex-direction:column}
+.chat-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.soft-btn{
+  padding:7px 13px;border-radius:999px;font-size:12px;font-weight:700;
+  border:1px solid #e6eaf3;background:#f7f8fc;color:var(--ink);
+  cursor:pointer;transition:all .15s ease;
+}
+.soft-btn:hover{background:#fff;border-color:#e8b4cf;color:var(--rose)}
+.soft-btn.danger{background:#fff1f3;border-color:#ffd4dc;color:#e11d48}
+.soft-btn.danger:hover{background:#ffe4e9}
+
+.chat-box{
+  flex:1;min-height:430px;max-height:510px;overflow-y:auto;
+  background:#f8f9fc;border:1px solid #eef1f7;border-radius:20px;
+  padding:16px;display:flex;flex-direction:column;gap:12px;
+}
+.chat-box::-webkit-scrollbar{width:6px}
+.chat-box::-webkit-scrollbar-thumb{background:#d7dce8;border-radius:999px}
+
+.msg{
+  max-width:86%;padding:12px 16px;border-radius:20px;
+  line-height:1.6;font-size:14px;word-break:break-word;
+  box-shadow:0 3px 10px rgba(27,31,46,0.035);
+}
+.msg.user{
+  align-self:flex-end;
+  background:var(--grad);color:#ffffff;
+  border-bottom-right-radius:6px;
+  box-shadow:0 6px 18px rgba(232,58,130,0.22);
+}
+.msg.user .meta{color:rgba(255,255,255,0.82)}
+.msg.user .tag{background:rgba(255,255,255,0.22);color:#fff}
+.msg.assistant{
+  align-self:flex-start;
+  background:#ffffff;color:var(--ink);
+  border:1px solid #eceff6;
+  border-bottom-left-radius:6px;
+}
+.msg .meta{font-size:11px;color:var(--muted);margin-bottom:5px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.msg .tag{padding:2px 8px;border-radius:999px;background:#f4f0ff;color:#7c3aed;font-weight:700}
+.msg .tool-tag{padding:2px 8px;border-radius:999px;background:#eafaf1;color:#15803d;border:1px solid #c6f3d8;font-size:11px;font-weight:700}
+.msg img{margin-top:8px;max-width:280px;border-radius:14px;border:1px solid rgba(255,255,255,0.4);display:block;cursor:pointer;box-shadow:0 6px 18px rgba(27,31,46,0.12)}
+
+.quick-chips{display:flex;flex-wrap:wrap;gap:7px}
+.quick-chips button{
+  padding:7px 12px;font-size:12px;font-weight:600;border-radius:999px;
+  background:#ffffff;border:1px solid #e7ebf4;color:var(--ink2);
+  cursor:pointer;transition:all .15s ease;
+}
+.quick-chips button:hover{border-color:#f3a8cb;background:#fff5f9;color:var(--rose);transform:translateY(-1px)}
+
+.opts{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--ink2);font-weight:600}
+.opts label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.opts input[type=checkbox]{accent-color:var(--rose);width:15px;height:15px;cursor:pointer}
+
+.composer{
+  display:flex;gap:10px;align-items:center;
+  background:#f6f7fb;border:1.5px solid #e7ebf4;border-radius:999px;
+  padding:6px 6px 6px 18px;transition:border-color .15s ease,box-shadow .15s ease;
+}
+.composer:focus-within{border-color:#e58ac0;background:#fff;box-shadow:0 0 0 4px rgba(236,59,131,0.09)}
+.composer input{
+  flex:1;border:none;background:transparent;outline:none;
+  font-size:14px;color:var(--ink);font-family:inherit;padding:6px 0;
+}
+.composer input::placeholder{color:var(--muted)}
+
+/* Generic Buttons & Inputs (Settings / Music / Muse Tabs) */
+button{font-family:inherit;cursor:pointer}
+.btn{
+  padding:10px 16px;border-radius:14px;border:1px solid #e4e8f2;
+  background:#f7f8fc;color:var(--ink);font-size:13px;font-weight:700;
+  transition:all .15s ease;
+}
+.btn:hover:not(:disabled){background:#fff;border-color:#d8dfef;transform:translateY(-1px)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn-primary{
+  background:var(--grad);color:#fff;border:none;
+  padding:10px 22px;border-radius:999px;font-size:13px;font-weight:700;
+  box-shadow:0 6px 18px rgba(232,58,130,0.28);transition:all .16s ease;
+}
+.btn-primary:hover{filter:brightness(1.06);transform:translateY(-1px)}
+.btn-green{background:#eafaf1;border-color:#bbf0d2;color:#14804a}
+.btn-amber{background:#fff6e6;border-color:#fde0b2;color:#b45309}
+.btn-purple{background:#f4f0ff;border-color:#dfd3ff;color:#6d28d9}
+.btn-red{background:#fff1f3;border-color:#ffd4dc;color:#e11d48}
+.btn-plum{background:var(--plum);border-color:var(--plum);color:#fff}
+
+input[type=text],input[type=password],input[type=number],select,textarea{
+  width:100%;padding:11px 14px;border-radius:14px;
+  border:1px solid #e4e8f2;background:#f8f9fc;color:var(--ink);
+  font-size:13px;font-family:inherit;outline:none;transition:all .15s ease;
+}
+input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,select:focus,textarea:focus{
+  background:#fff;border-color:#e58ac0;box-shadow:0 0 0 3px rgba(236,59,131,0.1);
+}
+textarea{min-height:84px;resize:vertical}
+
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media(max-width:780px){.grid2,.grid3{grid-template-columns:1fr}}
+
+/* Music Studio Tab */
+.music-hero{
+  background:linear-gradient(135deg,#fff1f7 0%,#f5f0ff 55%,#eef8ff 100%);
+  border:1px solid #f0e3f8;border-radius:22px;padding:18px 20px;
+  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;
+  transition:all .2s ease;
+}
+.music-hero.playing{
+  background:linear-gradient(135deg,#ecfdf5 0%,#f0f7ff 55%,#fff0f6 100%);
+  border-color:#a7f3d0;box-shadow:0 8px 24px rgba(46,201,106,0.12);
+}
+.music-disc{
+  width:54px;height:54px;border-radius:50%;
+  background:var(--plum);color:#fff;display:flex;align-items:center;justify-content:center;
+  font-size:22px;box-shadow:0 8px 18px rgba(58,50,72,0.22);flex-shrink:0;
+}
+.music-hero.playing .music-disc{background:var(--grad);animation:spin 8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.track-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.track{
+  background:#f8f9fc;border:1px solid #eceff6;border-radius:16px;
+  padding:11px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;
+  font-size:13px;font-weight:700;color:var(--ink);transition:all .15s ease;
+}
+.track:hover{background:#fff;border-color:#ecc6dc;box-shadow:var(--shadow-sm)}
+.track.active{background:var(--grad-soft);border-color:#ec3b83;color:#be185d}
+.track .tbtns{display:flex;gap:6px;flex-shrink:0}
+.track .tbtns button{padding:5px 10px;font-size:11px;border-radius:999px}
+
+/* Settings & Muse Cards */
+.field-lbl{font-size:12px;font-weight:700;color:var(--ink2);margin-bottom:5px;display:block}
+.preset-row{display:flex;flex-wrap:wrap;gap:9px}
+.preset-btn{
+  padding:10px 16px;border-radius:999px;font-size:13px;font-weight:700;
+  border:1.5px solid #e4e8f2;background:#f7f8fc;color:var(--ink2);
+  transition:all .18s ease;display:inline-flex;align-items:center;gap:6px;
+}
+.preset-btn:hover{background:#fff;border-color:#e5b3cf;color:var(--ink);transform:translateY(-1px)}
+.preset-btn.selected{
+  background:var(--grad);color:#fff;border-color:transparent;
+  box-shadow:0 8px 20px rgba(232,58,130,0.28);
+}
+.kv-box{background:#f8f9fc;border:1px solid #eceff6;border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.kv{display:flex;justify-content:space-between;align-items:center;font-size:13px;padding-bottom:8px;border-bottom:1px solid #eceff6}
+.kv:last-child{padding-bottom:0;border-bottom:none}
+.kv .k{color:var(--muted);font-weight:600}.kv .v{color:var(--ink);font-weight:700;text-align:right}
+
+.rf-banner{
+  border-radius:20px;padding:18px;
+  background:linear-gradient(135deg,#eefcf5 0%,#eef6ff 55%,#f6f0ff 100%);
+  border:1px solid #d5f0e5;display:flex;flex-direction:column;gap:10px;
+}
+.rf-step{background:#fff;border-radius:14px;padding:12px 14px;border:1px solid #eaedf6;font-size:13px;line-height:1.55;color:var(--ink2)}
+.rf-step strong{color:var(--ink)}
+
+#toast{
+  position:fixed;bottom:24px;right:24px;z-index:99;display:none;
+  background:var(--plum);color:#fff;padding:12px 20px;border-radius:999px;
+  font-size:13px;font-weight:700;box-shadow:0 12px 30px rgba(58,50,72,0.32);
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- Floating AIMA-Style Glass Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo"><img id="brandMascotImg" src="/assets/mascot_stitch.jpg" alt="小P"></div>
+      <div>
+        <h1>小P 智行中控 · P4-Jarvis</h1>
+        <div class="sub">ESP32-P4 多模态终端 ⇄ 本地极速 AI 网关 ⇄ Meta Muse / DeepSeek / 自研 xiaop-7b</div>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" aria-label="主功能切换">
+      <button class="nav-tab active" data-tab="home" onclick="switchTab('home')">🏠 智控首页</button>
+      <button class="nav-tab" data-tab="music" onclick="switchTab('music')">🎵 音乐点歌</button>
+      <button class="nav-tab" data-tab="settings" onclick="switchTab('settings')">🧠 大脑与唤醒</button>
+      <button class="nav-tab" data-tab="muse" onclick="switchTab('muse')">✨ Muse与射频</button>
+    </nav>
+
+    <div class="pills">
+      <span class="pill gw" id="gwPill">电脑网关 --</span>
+      <span class="pill" id="modelPill">大脑: --</span>
+      <span class="pill" id="boardPill">开发板检测中...</span>
+      <span class="pill hf" id="hfPill">声控唤醒: --</span>
+    </div>
+  </header>
+
+  <!-- ==================== TAB 1: 智控首页 (AIMA 爱车总控 + 实时多模态对话) ==================== -->
+  <section class="tab-panel active" id="tab-home">
+    <div class="home-grid">
+      <!-- Left Column: AIMA-Style Device Hero Cockpit -->
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <div class="card aima-hero">
+          <div class="device-head">
+            <div>
+              <div class="device-name">
+                <span>P4-Jarvis 智联终端</span>
+                <span class="device-tag" id="heroOnlineTag">待连接</span>
+              </div>
+              <div class="card-sub" style="margin-top:3px">10.1 寸 MIPI 大屏 · OV5647 视觉 · ES8311 全双工语音</div>
+            </div>
+            <button class="soft-btn" onclick="switchTab('settings')">⚙️ 设置</button>
+          </div>
+
+          <!-- AIMA Signature Telemetry Row (like 40 KM | 80% 电量) -->
+          <div class="telemetry-row">
+            <div class="metric-big">
+              <span class="metric-num" id="heroMemNum">32.0</span>
+              <span class="metric-unit">MB PSRAM</span>
+            </div>
+            <div class="battery-pill-wrap">
+              <div class="battery-meta">
+                <span id="heroEngineLabel">当前引擎 · --</span>
+                <span id="heroPhotosLabel" style="color:#16a34a">待同步</span>
+              </div>
+              <div class="battery-track"><div class="battery-fill" id="heroHealthBar"></div></div>
+            </div>
+          </div>
+
+          <!-- Hero Stage: Engine Mascot (Muse Doll / Stitch) + Live Mirror/Camera Overlay -->
+          <div class="stage-wrap">
+            <div class="stage-frame">
+              <div class="stage-placeholder" id="stagePlaceholder">
+                <img id="heroMascotImg" class="mascot-img" src="/assets/mascot_stitch.jpg" alt="形象玩偶">
+                <div class="mascot-pill stitch" id="heroMascotBadge">💙 小P · 史迪仔模式在线</div>
+                <div class="st-s" id="heroMascotHint">插上板子后点右侧 <b>🖥️</b> 开启实时镜像，停止镜像切回玩偶</div>
+              </div>
+              <img id="boardImg" class="preview-img" src="" alt="" style="opacity:0;pointer-events:none"
+                   onclick="onMirrorClick(event)"
+                   onload="if(this.dataset.live==='1'){this.style.opacity=1;this.style.pointerEvents='auto';const p=document.getElementById('stagePlaceholder');if(p)p.style.opacity=0;}"
+                   onerror="this.style.opacity=0;this.style.pointerEvents='none';const p=document.getElementById('stagePlaceholder');if(p)p.style.opacity=1;">
+            </div>
+            <div class="float-rail">
+              <button class="rail-btn" id="mirrorBtn" title="开启/停止 10.1 寸实时屏幕镜像" onclick="toggleWebMirror()">🖥️</button>
+              <button class="rail-btn" title="刷新开发板摄像头快照" onclick="refreshPhoto()">📷</button>
+              <button class="rail-btn" title="切回玩偶形象展示" onclick="showMascotView()">🧸</button>
+            </div>
+          </div>
+
+          <!-- AIMA Signature Capsule Control Bar: [接入网关] [独立直连] [Dark Plum Capsule 声控唤醒] -->
+          <div class="aima-action-bar">
+            <button class="circle-act" onclick="bindBoard('gateway')">
+              <div class="c-ico">🔗</div>
+              <span>接入网关</span>
+            </button>
+            <button class="circle-act" onclick="bindBoard('direct')">
+              <div class="c-ico">⚡</div>
+              <span>独立直连</span>
+            </button>
+            <div class="plum-capsule-wrap">
+              <button class="plum-capsule" id="hfBtn" onclick="toggleHF()">
+                <span class="p-knob">🎙️</span>
+                <span id="hfBtnTxt">开启免按键声控</span>
+              </button>
+              <span class="plum-cap-sub">点击一键切换「你好，小P」免按键唤醒</span>
+            </div>
+          </div>
+
+          <!-- AIMA 4-Icon Quick Mode Dock -->
+          <div class="mode-dock">
+            <button class="mode-item" onclick="boardMode(0)"><span class="m-ico">🌙</span><span>待机表情</span></button>
+            <button class="mode-item" onclick="boardMode(1)"><span class="m-ico">🎧</span><span>聆听状态</span></button>
+            <button class="mode-item" onclick="boardMode(2)"><span class="m-ico">💡</span><span>深度思考</span></button>
+            <button class="mode-item" onclick="boardMode(3)"><span class="m-ico">👁️</span><span>视觉识物</span></button>
+          </div>
+
+          <!-- AIMA "当前位置 / 设备链路" Footer Card -->
+          <div class="loc-card">
+            <div class="loc-hdr">
+              <span>当前设备链路</span>
+              <span class="loc-pin">📍 局域网直连</span>
+            </div>
+            <div class="loc-row"><span class="k">开发板中转 API</span><span class="v" id="gwUrl">--</span></div>
+            <div class="loc-row"><span class="k">开发板实时状态</span><span class="v" id="boardInfo">--</span></div>
+          </div>
+        </div>
+
+        <!-- AIMA Pastel 2x2 Bento Quick-Service Cards -->
+        <div class="bento-grid">
+          <button class="bento pink" onclick="switchTab('music')">
+            <div>
+              <div class="bt-t">音乐点歌台</div>
+              <div class="bt-s" id="bentoMusicSub">内置曲库 · 电脑/小P双输出</div>
+            </div>
+            <div class="bt-ico">🎵</div>
+          </button>
+          <button class="bento lav" onclick="switchTab('muse')">
+            <div>
+              <div class="bt-t">Meta Muse 联动</div>
+              <div class="bt-s" id="bentoMuseSub">云端直连 · 手机蓝牙配对</div>
+            </div>
+            <div class="bt-ico">✨</div>
+          </button>
+          <button class="bento sky" onclick="switchTab('muse')">
+            <div>
+              <div class="bt-t">射频雷达 · S3</div>
+              <div class="bt-s">Wi-Fi6/BLE + NoModem 4G</div>
+            </div>
+            <div class="bt-ico">📡</div>
+          </button>
+          <button class="bento warm" onclick="switchTab('settings')">
+            <div>
+              <div class="bt-t">大脑与唤醒</div>
+              <div class="bt-s">xiaop-7b / DeepSeek / 语音</div>
+            </div>
+            <div class="bt-ico">🧠</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Column: Airy Light-Mode Multimodal Chat Studio -->
+      <div class="card chat-card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">💬 实时多模态 AI 对话</h2>
+            <div class="card-sub">电脑网页与 10.1 寸 ESP32-P4 大屏实时双向同步</div>
+          </div>
+          <div class="chat-toolbar">
+            <button id="btnEngine" class="soft-btn" onclick="toggleEngineMode()">🤖 引擎：小P</button>
+            <button id="btnTarget" class="soft-btn" onclick="toggleControlTarget()">🔄 挡位：任意</button>
+            <button class="soft-btn danger" onclick="clearMem()">清空记忆</button>
+          </div>
+        </div>
+
+        <div class="chat-box" id="chatBox"></div>
+
+        <div class="quick-chips">
+          <button onclick="quickAsk('我想听歌，放一首天空之城')">🎵 放首天空之城</button>
+          <button onclick="quickAsk('北京今天天气怎么样？需要穿什么衣服？')">🌤️ 查北京天气</button>
+          <button onclick="quickAsk('帮我看看我现在电脑屏幕上显示的是什么内容？')">💻 看电脑屏幕</button>
+          <button onclick="quickAsk('帮我用开发板摄像头拍一张照片看看眼前有什么？')">📷 遥控板子拍照</button>
+          <button onclick="quickAsk('帮我联网搜一下 ESP32-P4 的核心亮点')">🔍 联网搜资料</button>
+          <button onclick="quickAsk('帮我在电脑上打开计算器')">🧮 打开计算器</button>
+        </div>
+
+        <div class="opts">
+          <label><input type="checkbox" id="chkCam"> 强制附带板子拍照</label>
+          <label><input type="checkbox" id="chkPush" checked> 回复同步推送到 10.1 寸大屏</label>
+        </div>
+
+        <div class="composer">
+          <input type="text" id="chatInput" placeholder="输入任何指令（我想听歌 / 查天气 / 控电脑 / 控华为平板 / 发微信，回车发送）..." onkeydown="if(event.key==='Enter')sendChat()">
+          <button class="btn-primary" onclick="sendChat()">发送</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: 音乐点歌台 ==================== -->
+  <section class="tab-panel" id="tab-music">
+    <div class="card">
+      <div class="card-hdr">
+        <div>
+          <h2 class="card-title">🎵 小P 音乐点歌台</h2>
+          <div class="card-sub">支持语音喊「我想听歌」、电脑音响 / ESP32-P4 8Ω 喇叭实时无缝切换、B 站网页歌曲投屏</div>
+        </div>
+        <span class="pill gw" id="musicSrc">内置 5 首纯音乐 + 在线搜歌</span>
+      </div>
+
+      <div class="music-hero" id="musicNowBox">
+        <div style="display:flex;align-items:center;gap:14px;min-width:260px;flex:1">
+          <div class="music-disc">♪</div>
+          <div>
+            <div style="font-size:15px;font-weight:800;color:var(--ink)" id="musicTitle">未播放（点击下方曲目或直接喊「你好，小P，我想听歌」）</div>
+            <div style="font-size:12px;color:var(--ink2);margin-top:4px">可将自己的 MP3 / WAV 放入 <code>pc_ai_gateway\music</code> 文件夹自动识别</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" onclick="musicAct('prev')" aria-label="上一首">⏮ 上一首</button>
+          <button class="btn-primary" id="mPlayPause" onclick="togglePlayPause()">▶ 播放</button>
+          <button class="btn" onclick="musicAct('next')" aria-label="下一首">⏭ 下一首</button>
+          <button class="btn btn-red" onclick="musicAct('stop')">⏹ 停止</button>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <input type="text" id="musicQuery" style="flex:1;min-width:240px" placeholder="搜歌点播（如：周杰伦 晴天、孤勇者、天空之城，回车即播）..." onkeydown="if(event.key==='Enter')searchMusic()">
+        <button class="btn-primary" onclick="searchMusic()">🔍 点歌播放</button>
+        <button class="btn btn-purple" id="tabSearch">📺 B站搜歌</button>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 14px;background:#f8f9fc;border-radius:16px;border:1px solid #eceff6">
+        <strong style="font-size:13px;color:var(--ink);margin-right:4px">🔊 播放输出切换</strong>
+        <button class="btn btn-purple" id="tabConnect">连接歌曲标签页</button>
+        <button class="btn btn-amber" id="tabBoard" disabled>切到小P喇叭</button>
+        <button class="btn btn-green" id="tabPC" disabled>切回电脑</button>
+        <button class="btn" id="tabRandom" disabled>随机输出</button>
+        <button class="btn btn-red" id="tabDisconnect" disabled>结束连接</button>
+        <small id="tabAudioStatus" role="status" style="width:100%;font-size:12px;color:var(--ink2);margin-top:4px">选择下方曲目，或连接正在播歌的标签页。小P大屏的「音频」页也能实时控制。</small>
+      </div>
+
+      <div class="track-list" id="trackList"></div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: 大脑与唤醒设置 ==================== -->
+  <section class="tab-panel" id="tab-settings">
+    <div class="grid2" style="align-items:start">
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">🧠 主大脑模型预设与参数</h2>
+            <div class="card-sub">一键切换自研微调 xiaop-7b / DeepSeek V4.1-Flash / 千问多模态</div>
+          </div>
+        </div>
+
+        <div class="preset-row">
+          <button id="preset_ds_flash_high" class="preset-btn" onclick="preset('ds_flash_high')">DeepSeek 4.1-Flash (high)</button>
+          <button id="preset_local_xiaop" class="preset-btn" onclick="preset('local_xiaop')">🔥 自研微调 xiaop-7b (本机4060)</button>
+          <button id="preset_qw_omni" class="preset-btn" onclick="preset('qw_omni')">千问 qwen3-omni-flash</button>
+        </div>
+        <div id="presetActiveHint" class="card-sub" style="margin-top:-6px">当前高亮即为正在使用的主大脑模型（切换后点底部保存生效）</div>
+
+        <div>
+          <label class="field-lbl" for="cUrl">主大脑 Chat Completions URL</label>
+          <input type="text" id="cUrl" placeholder="https://api.deepseek.com/chat/completions" oninput="syncPresetHighlight()">
+        </div>
+
+        <div class="grid2">
+          <div>
+            <label class="field-lbl" for="cModel">主大脑模型名称</label>
+            <input type="text" id="cModel" placeholder="xiaop-7b / deepseek-flash" oninput="syncPresetHighlight()">
+          </div>
+          <div>
+            <label class="field-lbl" for="cEffort">推理思考强度</label>
+            <select id="cEffort">
+              <option value="high">思考强度: high (推荐)</option>
+              <option value="low">思考强度: low (极速)</option>
+              <option value="max">思考强度: max (深度)</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-lbl" for="cKey">主大脑 API Key</label>
+          <input type="password" id="cKey" placeholder="已保存主大脑 API Key（留空保持不变）">
+        </div>
+
+        <div class="grid2">
+          <div>
+            <label class="field-lbl" for="cBoardIp">ESP32-P4 开发板 IP</label>
+            <input type="text" id="cBoardIp" placeholder="172.20.10.2">
+          </div>
+          <div>
+            <label class="field-lbl" for="cMem">多轮对话记忆轮数</label>
+            <input type="number" id="cMem" min="0" max="12" value="6">
+          </div>
+        </div>
+
+        <div>
+          <label class="field-lbl" for="cSys">AI 管家系统人设（System Prompt）</label>
+          <textarea id="cSys" placeholder="AI 管家系统人设（System Prompt）"></textarea>
+        </div>
+
+        <button class="btn-primary" style="width:100%;padding:13px" onclick="saveCfg()">💾 保存全部配置并生效</button>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">🎙️ 极速唤醒与语音识别设置</h2>
+            <div class="card-sub">本地 SenseVoice 0.1s 离线识别 + 15ms 极速语音播报 + 全双工语音打断</div>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div>
+            <label class="field-lbl" for="cWakeWords">唤醒词（英文逗号分隔）</label>
+            <input type="text" id="cWakeWords" placeholder="你好小P,小P,小皮,贾维斯">
+          </div>
+          <div>
+            <label class="field-lbl" for="cWakeGreet">喊小P时的秒回问候语</label>
+            <input type="text" id="cWakeGreet" placeholder="我在呢，请说！">
+          </div>
+        </div>
+
+        <div class="kv-box">
+          <div class="opts" style="flex-direction:column;gap:10px">
+            <label><input type="checkbox" id="cAgent" checked> 🛠️ 启用 AI Agent 技能（控电脑 / 控华为平板 / 发微信 / 搜视频 / 查天气）</label>
+            <label><input type="checkbox" id="cWakeFilter" checked> 🎯 过滤非唤醒词（防环境杂音误触发）</label>
+            <label><input type="checkbox" id="cTts" checked> 🔊 15ms 极速本地语音播报（同步开发板 8Ω 喇叭）</label>
+            <label><input type="checkbox" id="cLocalStt" checked> ⚡ 0.1s 本地离线语音识别（SenseVoice，自动 15× 增益防静音）</label>
+          </div>
+        </div>
+
+        <div style="margin-top:4px">
+          <div class="card-title" style="font-size:14px;margin-bottom:8px">☁️ 备用云端语音转写 (STT)</div>
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <input type="text" id="cSttUrl" placeholder="STT 接口地址（默认千问）">
+            <div class="grid2">
+              <input type="text" id="cSttModel" placeholder="STT 模型名 (qwen3-omni-flash)">
+              <input type="password" id="cSttKey" placeholder="STT Key（留空保持不变）">
+            </div>
+          </div>
+        </div>
+
+        <button class="btn btn-plum" style="width:100%;padding:12px" onclick="saveCfg()">✅ 保存语音与唤醒设置</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 4: Meta Muse 联动与射频雷达实验室 ==================== -->
+  <section class="tab-panel" id="tab-muse">
+    <div class="grid2" style="align-items:start">
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">✨ Meta Muse 云端与蓝牙配对</h2>
+            <div class="card-sub">已打通手机 Meta Muse App 真机配对 + 10 项电脑/平板工具反向操控</div>
+          </div>
+        </div>
+
+        <div class="kv-box">
+          <div class="kv"><span class="k">Muse 云端状态</span><span class="v" id="museStatus">未连接</span></div>
+          <div class="kv" id="museBleRow" style="display:none"><span class="k">板子蓝牙广播</span><span class="v" id="museBleStatus" style="color:var(--rose)">--</span></div>
+        </div>
+
+        <div>
+          <label class="field-lbl" for="cMuseToken">Meta Muse SDK Token (可选)</label>
+          <input type="password" id="cMuseToken" placeholder="Meta Muse SDK Token (mgst_...，留空保持已保存密钥)">
+        </div>
+        <div>
+          <label class="field-lbl" for="cMuseVm">指定 Muse VM ID（留空自动选择首个在线 VM）</label>
+          <input type="text" id="cMuseVm" placeholder="可选：指定 Muse VM ID">
+        </div>
+
+        <div class="grid2">
+          <button id="museBleBtn" class="btn btn-purple" onclick="toggleMuseBlePairing()">🔵 开启板子蓝牙配对（手机 Muse App 搜它）</button>
+          <button class="btn-primary" onclick="saveCfg()">💾 保存 Muse 配置</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">📡 射频雷达实验室 (ESP32-P4 + ESP32-S3)</h2>
+            <div class="card-sub">下方为功能说明；真实射频数据在 ESP32-P4 10.1 寸大屏【射频】页实时硬件采集</div>
+          </div>
+          <button class="soft-btn" onclick="switchTab('home');if(!webMirrorTimer)toggleWebMirror()">🖥️ 开镜像遥控大屏射频仪</button>
+        </div>
+
+        <div class="rf-banner">
+          <div class="rf-step">
+            <strong>📶 页 1：Wi-Fi 6 / BLE 5.0 实时频谱雷达（100% 真实硬件数据 · 板载 ESP32-C6）</strong><br>
+            <b>有什么用？</b>实时看家里 2.4GHz 哪条信道最拥挤（帮路由器选空闲信道提速防卡顿），还能扫附近手机/耳机/手表/隐蔽蓝牙设备信号强度并估算距离！
+          </div>
+          <div class="rf-step">
+            <strong>🛰️ 页 2：4G LTE 基站扫描仪（100% 真实 4G 信号 · 外接 ESP32-S3-DevKitC-1 N16R8）</strong><br>
+            <b>有什么用？</b>插上刷好 <code>NoModem</code> 的 ESP32-S3 到 USB 2/3/4 口，真实扫描周围中国移动/联通/电信的 4G 基站频段、频率、PCI、带宽与信噪比（可测宿舍/房间哪个位置 4G 信号最强；S3 到货前大屏上也提供【演示预览】按钮体验界面）。
+          </div>
+          <div class="rf-step">
+            <strong>🛡️ 安全与兼容说明</strong><br>
+            100% 仅被动接收解码（<code>no_tx.cmake</code> 零发射代码），与 1 号口鼠标、小P 7B、Meta Muse、摄像头、音响完全并行互不干扰。
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="toast"></div>
+<script>
+let lastCount = -1, curHF = false, curMusic = {playing:false, paused:false};
+function toast(t){
+  const e = document.getElementById('toast');
+  e.textContent = t; e.style.display = 'block';
+  clearTimeout(window._toastT);
+  window._toastT = setTimeout(()=>e.style.display='none', 2500);
+}
+function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+function switchTab(name){
+  document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+}
+
+function renderMusic(m){
+  if(!m) return;
+  curMusic = m;
+  const box = document.getElementById('musicNowBox');
+  box.className = 'music-hero' + ((m.playing && !m.paused) ? ' playing' : '');
+  document.getElementById('musicTitle').textContent = m.now_title
+    ? ((m.playing && !m.paused ? '▶ 正在播放：' : (m.paused ? '⏸ 已暂停：' : '♪ 最近播放：')) + m.now_title)
+    : '未播放（点击下方曲目或直接喊「你好，小P，我想听歌」）';
+  document.getElementById('musicSrc').textContent = m.now_source ? ('输出: ' + m.now_source) : '内置 5 首纯音乐 + 在线搜歌';
+  document.getElementById('mPlayPause').textContent = (m.playing && !m.paused) ? '⏸ 暂停' : '▶ 播放';
+  const bSub = document.getElementById('bentoMusicSub');
+  if(bSub) bSub.textContent = (m.playing && !m.paused && m.now_title) ? ('播放中: ' + m.now_title) : '内置曲库 · 电脑/小P双输出';
+  const list = document.getElementById('trackList');
+  list.innerHTML = (m.tracks || []).map(t => {
+    const act = (m.playing && m.current_idx === t.id) ? ' active' : '';
+    return `<div class="track${act}">
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🎵 ${esc(t.title)}</span>
+      <div class="tbtns">
+        <button class="btn btn-green" onclick="playIdx(${t.id},'pc')">电脑播</button>
+        <button class="btn btn-amber" onclick="playIdx(${t.id},'board')">板子播</button>
+      </div>
+    </div>`;
+  }).join('');
+  window.musicPlayer?.render();
+}
+
+async function pollState(initForm=false){
+  try{
+    const r = await fetch('/api/gw/state');
+    const d = await r.json();
+    if (initForm && location.hostname === '127.0.0.1' && location.port === '18766' && !d.player_protocol) {
+      const standard = await fetch('http://127.0.0.1:8765/api/gw/state', {signal:AbortSignal.timeout(1500)}).catch(() => null);
+      if (standard?.ok && (await standard.json()).player_protocol === 1) {
+        location.replace('http://127.0.0.1:8765/');
+        return;
+      }
+    }
+    document.getElementById('gwPill').textContent = '网关 ' + d.lan_ip + ':' + d.port;
+    document.getElementById('gwUrl').textContent = d.gateway_chat_url;
+    const eff = d.config.cloud_model.includes('deepseek') ? (' [' + (d.config.reasoning_effort||'high') + ']') : '';
+    const brainName = (d.config.engine_mode === 'muse') ? 'Meta Muse' : (d.config.cloud_model + eff);
+    document.getElementById('modelPill').textContent = '大脑: ' + brainName;
+    const heroEng = document.getElementById('heroEngineLabel');
+    if(heroEng) heroEng.textContent = '当前引擎 · ' + brainName;
+    renderMusic(d.music);
+    if(initForm){
+      cUrl.value = d.config.cloud_chat_url || '';
+      cModel.value = d.config.cloud_model || '';
+      cEffort.value = d.config.reasoning_effort || 'high';
+      cKey.placeholder = d.config.has_key ? '已保存主大脑 API Key（留空保持不变）' : '请粘贴 DeepSeek API Key...';
+      cSttUrl.value = d.config.stt_chat_url || '';
+      cSttModel.value = d.config.cloud_stt_model || '';
+      cSttKey.placeholder = d.config.has_stt_key ? '已保存语音识别 Key（留空保持不变）' : '可选语音识别 API Key...';
+      cBoardIp.value = d.config.board_ip || '172.20.10.2';
+      cMem.value = d.config.memory_turns ?? 6;
+      cSys.value = d.config.system_prompt || '';
+      cWakeWords.value = d.config.wake_words || '你好小P,小P,小皮,贾维斯';
+      cWakeGreet.value = d.config.wake_greeting || '我在呢，请说！';
+      cAgent.checked = !!d.config.agent_tools_enabled;
+      cWakeFilter.checked = !!d.config.wake_word_filter;
+      cTts.checked = !!d.config.tts_enabled;
+      if(typeof cLocalStt !== 'undefined') cLocalStt.checked = (d.config.local_stt_enabled !== false);
+      if(typeof cMuseVm !== 'undefined') cMuseVm.value = d.config.muse_vm_id || '';
+      syncPresetHighlight();
+    }
+    updateTargetBtn(d.config.control_target || 'auto');
+    updateEngineBtn(d.config.engine_mode || 'xiaop');
+    if(d.muse && document.getElementById('museStatus')){
+      const msTxt = (d.muse.connected ? '✅ ' : '⏳ ') + (d.muse.status || '');
+      document.getElementById('museStatus').textContent = msTxt;
+      const bm = document.getElementById('bentoMuseSub');
+      if(bm) bm.textContent = d.muse.connected ? '✅ 云端在线 · 10 项控机技能就绪' : '点击查看蓝牙配对与连接状态';
+      const bp = d.muse.ble_pairing;
+      const row = document.getElementById('museBleRow');
+      const stEl = document.getElementById('museBleStatus');
+      const btn = document.getElementById('museBleBtn');
+      if(bp && bp.active){
+        if(row) row.style.display = 'flex';
+        if(stEl) stEl.textContent = (bp.ble_name ? '[' + bp.ble_name + '] ' : '') + (bp.status || '');
+        if(btn) btn.textContent = '🔴 停止蓝牙配对广播';
+      } else {
+        if(row && !(bp && bp.done)) row.style.display = 'none';
+        if(btn) btn.textContent = d.muse.has_pairing ? '🔵 重新蓝牙配对（已配对）' : '🔵 开启板子蓝牙配对（手机 Muse App 搜它）';
+      }
+    }
+    if(d.history.length !== lastCount){
+      lastCount = d.history.length;
+      const box = document.getElementById('chatBox');
+      if(d.history.length === 0){
+        box.innerHTML = '<div class="msg assistant"><div class="meta"><span class="tag">小P · 智行管家</span></div>你好！小P 多模态 AI 智控台已焕新上线 ✨<br>你可以直接输入指令控电脑、控华为平板、点歌听音乐、查天气，或切换 <b>Meta Muse</b> / <b>xiaop-7b</b> 引擎与 10.1 寸大屏实时联动！</div>';
+      } else {
+        box.innerHTML = d.history.map(m => {
+          const imgHtml = m.image_file ? `<img src="/captures/${m.image_file}" onclick="window.open(this.src,'_blank')">` : '';
+          const lat = m.latency_ms ? `<span>${(m.latency_ms/1000).toFixed(2)}s</span>` : '';
+          const mod = m.model ? `<span>${esc(m.model)}</span>` : '';
+          const ttags = (m.tools||[]).map(t=>`<span class="tool-tag">🔧 ${esc(t)}</span>`).join('');
+          return `<div class="msg ${m.role}"><div class="meta"><span class="tag">${esc(m.source)}</span><span>${m.ts}</span>${mod}${lat}${ttags}</div><div>${esc(m.text).replace(/\n/g,'<br>')}</div>${imgHtml}</div>`;
+        }).join('');
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+  }catch(e){}
+}
+
+let boardPollBusy = false;
+async function pollBoard(){
+  if (boardPollBusy) return;
+  boardPollBusy = true;
+  try{
+    const r = await fetch('/api/gw/board_status');
+    const b = await r.json();
+    const p = document.getElementById('boardPill');
+    const tag = document.getElementById('heroOnlineTag');
+    const memEl = document.getElementById('heroMemNum');
+    const phEl = document.getElementById('heroPhotosLabel');
+    const barEl = document.getElementById('heroHealthBar');
+    if(b.online === false){
+      p.textContent = '开发板未连接'; p.className = 'pill';
+      document.getElementById('boardInfo').textContent = '待插电连接（插上板子自动上线）';
+      if(tag){ tag.textContent = '待连接'; tag.style.background = '#f3f5fa'; tag.style.color = '#7a8396'; tag.style.borderColor = '#e4e8f2'; }
+      if(memEl) memEl.textContent = '--';
+      if(phEl) phEl.textContent = '未连接';
+      if(barEl) barEl.style.width = '18%';
+    }else{
+      const ip = b.wifi_ip || b.eth_ip || '';
+      p.textContent = 'ESP32-P4 在线 ' + ip; p.className = 'pill ok';
+      document.getElementById('boardInfo').textContent = `${b.time} | PSRAM ${b.psram_mb.toFixed(1)}MB | 已拍 ${b.cam_photos} 张`;
+      if(tag){ tag.textContent = '在线 ' + ip; tag.style.background = '#edfbf2'; tag.style.color = '#14804a'; tag.style.borderColor = '#bbf0d2'; }
+      if(memEl) memEl.textContent = b.psram_mb.toFixed(1);
+      if(phEl) phEl.textContent = `在线 · 已拍 ${b.cam_photos} 张`;
+      if(barEl) barEl.style.width = Math.min(100, Math.max(25, Math.round((b.psram_mb / 32) * 100))) + '%';
+      curHF = !!b.ai_hf;
+      window.musicPlayer?.boardState(b);
+      document.getElementById('hfPill').textContent = curHF ? '声控唤醒: 运行中' : '声控唤醒: 关闭';
+      const hfBtn = document.getElementById('hfBtn');
+      const hfTxt = document.getElementById('hfBtnTxt');
+      if(hfBtn) hfBtn.classList.toggle('on', curHF);
+      if(hfTxt) hfTxt.textContent = curHF ? '声控运行中 · 点击关闭' : '开启免按键声控';
+    }
+  }catch(e){}finally{boardPollBusy = false;}
+}
+
+function syncPresetHighlight(forceKey){
+  const url = (cUrl.value || '').toLowerCase();
+  const mod = (cModel.value || '').toLowerCase();
+  let active = forceKey || '';
+  if(!active){
+    if(mod.includes('xiaop') || url.includes('11434')) active = 'local_xiaop';
+    else if(mod.includes('qwen') || url.includes('qianwen')) active = 'qw_omni';
+    else if(mod.includes('deepseek') || url.includes('deepseek')) active = 'ds_flash_high';
+  }
+  const map = {
+    ds_flash_high: {id:'preset_ds_flash_high', base:'DeepSeek 4.1-Flash (high)'},
+    local_xiaop:   {id:'preset_local_xiaop',   base:'🔥 自研微调 xiaop-7b (本机4060)'},
+    qw_omni:       {id:'preset_qw_omni',       base:'千问 qwen3-omni-flash'},
+  };
+  Object.entries(map).forEach(([k, info]) => {
+    const el = document.getElementById(info.id);
+    if(!el) return;
+    const isSel = (k === active);
+    el.classList.toggle('selected', isSel);
+    el.textContent = (isSel ? '✓ ' : '') + info.base;
+  });
+  const hint = document.getElementById('presetActiveHint');
+  if(hint){
+    hint.textContent = active ? ('当前选中：' + map[active].base + (forceKey ? '（请点下方「保存全部配置」生效）' : '（已生效）'))
+                              : ('当前使用自定义模型：' + (cModel.value || '--'));
+  }
+}
+
+function preset(p){
+  if(p==='ds_flash_high'){cUrl.value='https://api.deepseek.com/chat/completions';cModel.value='deepseek-flash';cEffort.value='high';cKey.value='';toast('已选：DeepSeek V4.1-Flash (high)，点保存生效');}
+  if(p==='local_xiaop'){cUrl.value='http://127.0.0.1:11434/v1/chat/completions';cModel.value='xiaop-7b';cKey.value='';toast('已选：本机 RTX 4060 自研微调 xiaop-7b，点保存生效！');}
+  if(p==='qw_omni'){cUrl.value='https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1/chat/completions';cModel.value='qwen3-omni-flash';cKey.value='';toast('已选：千问 qwen3-omni-flash，点保存生效');}
+  syncPresetHighlight(p);
+}
+
+async function saveCfg(){
+  const body = {
+    cloud_chat_url: cUrl.value.trim(), cloud_model: cModel.value.trim(), reasoning_effort: cEffort.value,
+    cloud_api_key: cKey.value.trim() || '__KEEP__',
+    stt_chat_url: cSttUrl.value.trim(), cloud_stt_model: cSttModel.value.trim(),
+    stt_api_key: cSttKey.value.trim() || '__KEEP__',
+    board_ip: cBoardIp.value.trim() || '172.20.10.2',
+    memory_turns: parseInt(cMem.value || '6', 10), system_prompt: cSys.value.trim(),
+    wake_words: cWakeWords.value.trim(), wake_greeting: cWakeGreet.value.trim() || '我在呢，请说！',
+    agent_tools_enabled: cAgent.checked, wake_word_filter: cWakeFilter.checked, tts_enabled: cTts.checked,
+    local_stt_enabled: cLocalStt.checked,
+    muse_sdk_token: cMuseToken.value.trim() || '__KEEP__',
+    muse_vm_id: cMuseVm.value.trim(),
+  };
+  await fetch('/api/gw/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  cKey.value = ''; cSttKey.value = ''; cMuseToken.value = '';
+  toast('✅ 配置已保存并生效！');
+  pollState(true);
+}
+
+async function sendChat(customText){
+  const prompt = (customText !== undefined ? customText : chatInput.value).trim();
+  if(!prompt && !chkCam.checked) return;
+  if(customText === undefined) chatInput.value = '';
+  toast(curEngineMode === 'muse' ? '✨ Meta Muse 思考与执行中...' : '🤖 小P 思考与执行工具中...');
+  const r = await fetch('/api/gw/chat', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({prompt, with_board_cam: chkCam.checked, push_to_board: chkPush.checked})
+  });
+  const d = await r.json();
+  toast(d.ok ? `完成 (${(d.latency_ms/1000).toFixed(2)}s)` : ('失败 HTTP ' + d.status));
+  pollState(false);
+}
+function quickAsk(t){ sendChat(t); }
+
+async function playIdx(idx, target){
+  if (window.musicPlayer) return musicPlayer.play(idx, target);
+  toast(target === 'board' ? '正在推送音乐到开发板 8Ω 喇叭...' : '正在播放...');
+  const r = await fetch('/api/gw/music', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'play', idx, target})});
+  const d = await r.json();
+  toast(d.msg || '已播放');
+  if(d.music) renderMusic(d.music);
+}
+async function searchMusic(){
+  const q = musicQuery.value.trim();
+  if(!q) return playIdx(0, 'pc');
+  const local = curMusic.tracks?.find(t => t.title.includes(q));
+  if(local) return playIdx(local.id, 'pc');
+  musicQuery.value = '';
+  const r = await fetch('/api/gw/music', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'play', query:q, target:'pc'})});
+  const d = await r.json();
+  toast(d.msg || '已点歌');
+  if(d.music) renderMusic(d.music);
+}
+async function musicAct(action){
+  if (window.musicPlayer?.active) return musicPlayer.dispatch(action);
+  if (window.musicPlayer?.disconnected && !curMusic.playing) return toast('先选择一首歌或连接歌曲标签页');
+  const r = await fetch('/api/gw/music', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action})});
+  const d = await r.json();
+  toast(d.msg || '已执行');
+  if(d.music) renderMusic(d.music);
+}
+function togglePlayPause(){
+  if (window.musicPlayer?.active) return musicPlayer.dispatch('toggle');
+  if (window.musicPlayer?.disconnected && !curMusic.playing) return toast('先选择一首歌或连接歌曲标签页');
+  if(curMusic.playing && !curMusic.paused) musicAct('pause');
+  else if(curMusic.paused) musicAct('resume');
+  else playIdx(curMusic.current_idx || 0, 'pc');
+}
+
+let curEngineMode = 'xiaop';
+function updateEngineBtn(m){
+  curEngineMode = (m === 'muse') ? 'muse' : 'xiaop';
+  const btn = document.getElementById('btnEngine');
+  const heroImg = document.getElementById('heroMascotImg');
+  const brandImg = document.getElementById('brandMascotImg');
+  const badge = document.getElementById('heroMascotBadge');
+  const hint = document.getElementById('heroMascotHint');
+  const isMuse = (curEngineMode === 'muse');
+  const src = isMuse ? '/assets/mascot_muse.jpg' : '/assets/mascot_stitch.jpg';
+  if(heroImg && !heroImg.src.endsWith(src)) heroImg.src = src;
+  if(brandImg && !brandImg.src.endsWith(src)) brandImg.src = src;
+  if(badge){
+    badge.className = 'mascot-pill' + (isMuse ? '' : ' stitch');
+    badge.textContent = isMuse ? '✨ Meta Muse 官方玩偶在线' : '💙 小P · 史迪仔模式在线';
+  }
+  if(hint){
+    hint.innerHTML = isMuse
+      ? '当前由 <b>Meta Muse</b> 驱动 · 点右侧 <b>🖥️</b> 可开 10.1 寸实时镜像'
+      : '当前由 <b>小P 多模态引擎</b> 驱动 · 点右侧 <b>🖥️</b> 可开 10.1 寸实时镜像';
+  }
+  if(!btn) return;
+  if(isMuse){
+    btn.textContent = '✨ 引擎：Meta Muse';
+    btn.style.background = 'linear-gradient(135deg,#fff0f6,#f4efff)';
+    btn.style.borderColor = '#e879c4';
+    btn.style.color = '#be185d';
+  } else {
+    btn.textContent = '💙 引擎：小P (史迪仔)';
+    btn.style.background = '#eef6ff';
+    btn.style.borderColor = '#93c5fd';
+    btn.style.color = '#1d4ed8';
+  }
+}
+function showMascotView(){
+  if(webMirrorTimer) toggleWebMirror();
+  const img = document.getElementById('boardImg');
+  const ph = document.getElementById('stagePlaceholder');
+  if(img){ img.dataset.live = '0'; img.style.opacity = 0; img.style.pointerEvents = 'none'; }
+  if(ph){ ph.style.opacity = 1; }
+  toast(curEngineMode === 'muse' ? '已展示 ✨ Meta Muse 官方玩偶' : '已展示 💙 小P 史迪仔形象');
+}
+async function toggleEngineMode(){
+  const next = curEngineMode === 'muse' ? 'xiaop' : 'muse';
+  await fetch('/api/gw/engine?engine=' + next, {method:'POST'});
+  updateEngineBtn(next);
+  toast(next === 'muse' ? '已切换到 ✨ Meta Muse 引擎！' : '已切回 🤖 小P 多模态引擎！');
+  pollState(false);
+}
+async function toggleMuseBlePairing(){
+  const btn = document.getElementById('museBleBtn');
+  if(btn && btn.textContent.includes('停止')){
+    await fetch('/api/muse/ble/stop', {method:'POST'});
+    toast('已关闭板子蓝牙配对广播');
+    pollState();
+    return;
+  }
+  toast('正在唤醒 ESP32-P4 蓝牙配对广播...');
+  const r = await fetch('/api/muse/ble/start', {method:'POST'});
+  const d = await r.json();
+  if(d.ok){
+    toast('蓝牙已广播：' + (d.ble?.ble_name || 'MuseGadget') + '，请打开手机 Muse App 添加设备！');
+  } else {
+    toast('开启蓝牙失败：' + (d.error || d.board?.error || '请检查开发板连接'));
+  }
+  pollState();
+}
+
+let webMirrorTimer = null;
+function toggleWebMirror(){
+  const btn = document.getElementById('mirrorBtn');
+  if(webMirrorTimer){
+    clearInterval(webMirrorTimer);
+    webMirrorTimer = null;
+    btn.classList.remove('active');
+    btn.textContent = '🖥️';
+    const img = document.getElementById('boardImg');
+    const ph = document.getElementById('stagePlaceholder');
+    if(img){ img.dataset.live = '0'; img.style.opacity = 0; img.style.pointerEvents = 'none'; }
+    if(ph){ ph.style.opacity = 1; }
+    toast('已停止屏幕镜像，切回玩偶形象');
+    return;
+  }
+  btn.classList.add('active');
+  btn.textContent = '⏹';
+  toast('已开启 10.1 寸实时屏幕镜像（直接点击画面即可反向操作大屏！）');
+  const pull = () => {
+    const img = document.getElementById('boardImg');
+    if(img){ img.dataset.live = '1'; img.src = '/api/gw/screen.jpg?t=' + Date.now(); }
+  };
+  pull();
+  webMirrorTimer = setInterval(pull, 280);
+}
+async function onMirrorClick(ev){
+  if(!webMirrorTimer) return;
+  const img = ev.currentTarget;
+  const rect = img.getBoundingClientRect();
+  const x = Math.round(((ev.clientX - rect.left) / rect.width) * 1280);
+  const y = Math.round(((ev.clientY - rect.top) / rect.height) * 800);
+  await fetch(`/api/gw/touch?x=${x}&y=${y}&act=tap`, {method:'POST'});
+  setTimeout(()=>{ img.src = '/api/gw/screen.jpg?t=' + Date.now(); }, 180);
+}
+
+let curControlTarget = 'auto';
+function updateTargetBtn(t){
+  curControlTarget = (t === 'pc' || t === 'phone' || t === 'auto') ? t : 'auto';
+  const btn = document.getElementById('btnTarget');
+  if(!btn) return;
+  if(curControlTarget === 'pc'){
+    btn.textContent = '💻 挡位：电脑';
+    btn.style.background = '#eef8ff'; btn.style.borderColor = '#bae6fd'; btn.style.color = '#0369a1';
+  } else if(curControlTarget === 'phone'){
+    btn.textContent = '📱 挡位：平板';
+    btn.style.background = '#ecfdf5'; btn.style.borderColor = '#a7f3d0'; btn.style.color = '#047857';
+  } else {
+    btn.textContent = '🔄 挡位：任意';
+    btn.style.background = '#f5f0ff'; btn.style.borderColor = '#ddd6fe'; btn.style.color = '#6d28d9';
+  }
+}
+async function toggleControlTarget(){
+  const order = ['pc', 'phone', 'auto'];
+  const next = order[(order.indexOf(curControlTarget) + 1) % order.length];
+  await fetch('/api/gw/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({control_target: next})});
+  updateTargetBtn(next);
+  const names = {pc: '💻 电脑挡位（仅控电脑）', phone: '📱 平板挡位（仅控华为平板）', auto: '🔄 任意挡位（智能自动识别）'};
+  toast('已切换为：' + names[next]);
+}
+async function clearMem(){ await fetch('/api/gw/clear',{method:'POST'}); lastCount=-1; pollState(false); toast('已清空多轮记忆'); }
+async function bindBoard(mode){
+  toast('正在配置 ESP32-P4...');
+  const r = await fetch('/api/gw/bind_board', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode})});
+  const d = await r.json();
+  toast(d.ok ? (mode==='gateway' ? '开发板已接入本地极速 AI 网关！' : '已切回板子独立直连！') : ('失败：' + (d.error || '请检查板子IP')));
+  pollBoard();
+}
+async function toggleHF(){
+  const next = !curHF;
+  const r = await fetch('/api/gw/board_handsfree', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({enable:next})});
+  const d = await r.json();
+  toast(d.ok ? (next ? '已开启免按键声控（直接喊「你好，小P」）' : '已关闭免按键声控') : '切换失败（请先连接开发板）');
+  pollBoard();
+}
+async function boardMode(m){ await fetch('/api/gw/board_ctrl',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:m})}); toast('已切换大屏表情'); }
+function refreshPhoto(){ const img=document.getElementById('boardImg'); img.dataset.live='1'; img.src='/api/gw/board_snapshot.jpg?t='+Date.now(); }
+
+pollState(true); pollBoard();
+setInterval(()=>pollState(false), 2000);
+(async function refreshBoardLoop(){
+  await new Promise(resolve => setTimeout(resolve, window.musicPlayer?.active ? 650 : 3000));
+  try { await pollBoard(); } finally { refreshBoardLoop(); }
+})();
+</script>
+<script src="/tab-speaker.js" onerror="document.getElementById('tabAudioStatus').textContent='当前网关未加载网页音频功能。请关闭旧网关窗口，重新启动小P网关后刷新。'"></script>
+</body>
+</html>

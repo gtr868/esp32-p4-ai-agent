@@ -1,0 +1,8 @@
+# Core dependencies for P4-Jarvis PC AI Gateway
+pillow>=10.0.0
+numpy>=1.24.0
+certifi>=2024.0.0
+pyserial>=3.5
+
+# Optional: Offline fast Chinese STT & wake-word detection
+# sherpa-onnx>=1.10.0

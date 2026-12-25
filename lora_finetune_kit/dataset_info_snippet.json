@@ -1,0 +1,10 @@
+{
+  "xiaop_dataset": {
+    "file_name": "xiaop_dataset.json",
+    "columns": {
+      "prompt": "instruction",
+      "query": "input",
+      "response": "output"
+    }
+  }
+}

@@ -1,0 +1,65 @@
+# ==========================================
+# ESP-IDF Build & Generated Artifacts
+# ==========================================
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+*.bin
+*.elf
+*.map
+*.o
+*.a
+*.d
+
+# ==========================================
+# Secrets, Credentials & Device Pairings (NEVER COMMIT)
+# ==========================================
+pc_ai_gateway/config.json
+pc_ai_gateway/muse_pairing.json
+pc_ai_gateway/muse_identity.json
+pc_ai_gateway/.hdc_last_target
+.env
+.env.*
+*.key
+*.pem
+
+# ==========================================
+# Large Media, Captures, Models & Local Tools
+# ==========================================
+pc_ai_gateway/captures/
+pc_ai_gateway/models/
+pc_ai_gateway/music/
+pc_ai_gateway/platform-tools/
+pc_ai_gateway/hdc-tools/
+lora_finetune_kit/*.gguf
+lora_finetune_kit/saves/
+lora_finetune_kit/models/
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.mp3
+*.wav
+*.mp4
+
+# ==========================================
+# Third-Party Companion Firmware (External Repo)
+# ==========================================
+esp32s3_nomodem/
+
+# ==========================================
+# Python / IDE / OS Files
+# ==========================================
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.clangd
+.cproject
+.project
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

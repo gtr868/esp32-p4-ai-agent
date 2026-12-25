@@ -1,0 +1,15 @@
+dependencies:
+  idf: ">=5.5.5"
+  waveshare/esp32_p4_platform: "^2.1.0"
+  espressif/usb_host_hid: "^1.2.1"
+  espressif/usb_host_msc: "^1.1.0"
+  espressif/esp_cam_sensor: "^2.1.0"
+  espressif/cjson: "*"
+  espressif/esp_wifi_remote:
+    version: ">=0.10,<2.0"
+    rules:
+      - if: "target in [esp32p4, esp32h2]"
+  espressif/esp_hosted:
+    version: "~2"
+    rules:
+      - if: "target in [esp32p4, esp32h2]"

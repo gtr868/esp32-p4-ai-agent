@@ -1,0 +1,19 @@
+idf_component_register(
+    SRCS
+        main.c
+        net_manager.c
+        web_portal.c
+        usb_hid_input.c
+        usb_msc_storage.c
+        sd_storage.c
+        audio_engine.c
+        camera_engine.c
+        screen_mirror.c
+        muse_ble_relay.c
+        rf_radar.c
+        ai_brain.c
+        font_zh_20.c
+        font_zh_28.c
+        mascot_assets.c
+    INCLUDE_DIRS "."
+)

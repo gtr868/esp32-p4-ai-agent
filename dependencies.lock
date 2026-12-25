@@ -1,0 +1,233 @@
+dependencies:
+  espressif/button:
+    dependencies: []
+    source:
+      path: managed_components/espressif__button
+      type: local
+    version: 4.2.3
+  espressif/cjson:
+    dependencies: []
+    source:
+      path: managed_components/espressif__cjson
+      type: local
+    version: 1.7.19~2
+  espressif/cmake_utilities:
+    dependencies: []
+    source:
+      path: managed_components/espressif__cmake_utilities
+      type: local
+    version: 0.5.3
+  espressif/eppp_link:
+    dependencies: []
+    source:
+      path: managed_components/espressif__eppp_link
+      type: local
+    version: 1.1.6
+  espressif/esp_cam_sensor:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_cam_sensor
+      type: local
+    version: 2.7.0
+  espressif/esp_codec_dev:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_codec_dev
+      type: local
+    version: 1.5.11
+  espressif/esp_hosted:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_hosted
+      type: local
+    version: 2.13.1
+  espressif/esp_lcd_ek79007:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_lcd_ek79007
+      type: local
+    version: 2.0.2~1
+  espressif/esp_lcd_st7701:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_lcd_st7701
+      type: local
+    version: 2.0.3
+  espressif/esp_lcd_touch:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_lcd_touch
+      type: local
+    version: 1.2.1
+  espressif/esp_lcd_touch_gt911:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_lcd_touch_gt911
+      type: local
+    version: 1.2.2
+  espressif/esp_lv_decoder:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_lv_decoder
+      type: local
+    version: 0.5.1
+  espressif/esp_lv_fs:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_lv_fs
+      type: local
+    version: 1.0.1
+  espressif/esp_lvgl_adapter:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_lvgl_adapter
+      type: local
+    version: 0.8.0~1
+  espressif/esp_mmap_assets:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_mmap_assets
+      type: local
+    version: 2.0.1
+  espressif/esp_new_jpeg:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_new_jpeg
+      type: local
+    version: 1.0.2
+  espressif/esp_sccb_intf:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_sccb_intf
+      type: local
+    version: 1.1.0
+  espressif/esp_serial_slave_link:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_serial_slave_link
+      type: local
+    version: 1.1.2
+  espressif/esp_wifi_remote:
+    dependencies: []
+    source:
+      path: managed_components/espressif__esp_wifi_remote
+      type: local
+    version: 1.6.5
+  espressif/freetype:
+    dependencies: []
+    source:
+      path: managed_components/espressif__freetype
+      type: local
+    version: 2.15.0
+  espressif/i2c_bus:
+    dependencies: []
+    source:
+      path: managed_components/espressif__i2c_bus
+      type: local
+    version: 1.5.2
+  espressif/knob:
+    dependencies: []
+    source:
+      path: managed_components/espressif__knob
+      type: local
+    version: 1.1.0
+  espressif/libpng:
+    dependencies: []
+    source:
+      path: managed_components/espressif__libpng
+      type: local
+    version: 1.6.59~1
+  espressif/qoi:
+    dependencies: []
+    source:
+      path: managed_components/espressif__qoi
+      type: local
+    version: 0.20260529.0
+  espressif/usb:
+    dependencies: []
+    source:
+      path: managed_components/espressif__usb
+      type: local
+    version: 1.7.0
+  espressif/usb_host_hid:
+    dependencies: []
+    source:
+      path: managed_components/espressif__usb_host_hid
+      type: local
+    version: 1.3.0
+  espressif/usb_host_msc:
+    dependencies: []
+    source:
+      path: managed_components/espressif__usb_host_msc
+      type: local
+    version: 1.3.1
+  espressif/wifi_remote_over_eppp:
+    dependencies: []
+    source:
+      path: managed_components/espressif__wifi_remote_over_eppp
+      type: local
+    version: 0.3.3
+  espressif/zlib:
+    dependencies: []
+    source:
+      path: managed_components/espressif__zlib
+      type: local
+    version: 1.4.0
+  idf:
+    source:
+      type: idf
+    version: 6.1.1
+  lvgl/lvgl:
+    dependencies: []
+    source:
+      path: managed_components/lvgl__lvgl
+      type: local
+    version: 9.6.0
+  waveshare/esp32_p4_platform:
+    dependencies: []
+    source:
+      path: managed_components/waveshare__esp32_p4_platform
+      type: local
+    version: 2.1.0
+  waveshare/esp_lcd_dsi:
+    dependencies: []
+    source:
+      path: managed_components/waveshare__esp_lcd_dsi
+      type: local
+    version: 2.0.0
+  waveshare/esp_lcd_hx8394:
+    dependencies: []
+    source:
+      path: managed_components/waveshare__esp_lcd_hx8394
+      type: local
+    version: 2.2.0
+  waveshare/esp_lcd_ili9881c:
+    dependencies: []
+    source:
+      path: managed_components/waveshare__esp_lcd_ili9881c
+      type: local
+    version: 2.0.0
+  waveshare/esp_lcd_jd9365:
+    dependencies: []
+    source:
+      path: managed_components/waveshare__esp_lcd_jd9365
+      type: local
+    version: 2.0.0
+  waveshare/esp_lcd_ota7290b:
+    dependencies: []
+    source:
+      path: managed_components/waveshare__esp_lcd_ota7290b
+      type: local
+    version: 2.0.0
+direct_dependencies:
+- espressif/cjson
+- espressif/esp_cam_sensor
+- espressif/esp_hosted
+- espressif/esp_wifi_remote
+- espressif/usb_host_hid
+- espressif/usb_host_msc
+- idf
+- waveshare/esp32_p4_platform
+manifest_hash: e503a92cac7818c8c061da2ce659d7857b964e998f4b745f687a99dbd591b8cd
+target: esp32p4
+version: 3.0.0

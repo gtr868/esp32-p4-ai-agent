@@ -1,0 +1,11 @@
+### 将训练好的 SFT + DPO 强化学习 LoRA 权重合并回基础模型，导出完整 HuggingFace 权重
+model_name_or_path: Qwen/Qwen2.5-7B-Instruct
+adapter_name_or_path: saves/xiaop-7b/lora/dpo
+template: qwen
+finetuning_type: lora
+trust_remote_code: true
+
+export_dir: models/xiaop-7b-merged
+export_size: 4
+export_device: cpu
+export_legacy_format: false
