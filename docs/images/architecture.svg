@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 680" width="1120" height="680" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#EEF2F8"/>
+    </linearGradient>
+    <filter id="shadow" x="-4%" y="-6%" width="108%" height="116%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arrowDown" viewBox="0 0 10 10" refX="5" refY="8" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 2 L 5 8 L 9 2 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrowUp" viewBox="0 0 10 10" refX="5" refY="2" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 8 L 5 2 L 9 8 z" fill="#64748B"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="1120" height="680" rx="20" fill="url(#bgGrad)" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="36" y="42" font-size="22" font-weight="800" fill="#0F172A" letter-spacing="0.4">ESP32-P4 AI Agent (P4-Jarvis) · Layered System Architecture</text>
+  <text x="36" y="64" font-size="13" fill="#475569">Full-Stack Hardware-Software Co-Design: Bare-Metal Silicon → Firmware Services → PC AI Gateway &amp; MCP → Local 7B LoRA &amp; Cloud LLMs</text>
+  <rect x="926" y="24" width="158" height="28" rx="14" fill="#1E354D"/>
+  <text x="1005" y="42" font-size="11.5" font-weight="700" fill="#F8FAFC" text-anchor="middle" letter-spacing="1.2">PRECISION VECTOR</text>
+
+  <!-- ==================== LAYER 4: AI BRAINS & ECOSYSTEM ==================== -->
+  <g filter="url(#shadow)">
+    <rect x="36" y="86" width="1048" height="114" rx="14" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1.5"/>
+    <path d="M 36 100 Q 36 86 50 86 L 178 86 L 178 200 L 50 200 Q 36 200 36 186 Z" fill="#4F46E5"/>
+    <text x="107" y="135" font-size="13" font-weight="800" fill="#FFFFFF" text-anchor="middle">LAYER 4</text>
+    <text x="107" y="155" font-size="12" font-weight="600" fill="#E0E7FF" text-anchor="middle">AI Brains &amp;</text>
+    <text x="107" y="172" font-size="12" font-weight="600" fill="#E0E7FF" text-anchor="middle">MCP Ecosystem</text>
+
+    <!-- Cards -->
+    <rect x="196" y="102" width="212" height="82" rx="10" fill="#EEF2FF" stroke="#A5B4FC" stroke-width="1.2"/>
+    <text x="302" y="126" font-size="13" font-weight="700" fill="#312E81" text-anchor="middle">Local Ollama: xiaop-7b</text>
+    <text x="302" y="146" font-size="11.5" fill="#4338CA" text-anchor="middle">Qwen2.5-7B LoRA (SFT + DPO)</text>
+    <text x="302" y="165" font-size="11" fill="#6366F1" text-anchor="middle">Q4_K_M · ~50 tok/s · $0 Offline</text>
+
+    <rect x="422" y="102" width="212" height="82" rx="10" fill="#EEF2FF" stroke="#A5B4FC" stroke-width="1.2"/>
+    <text x="528" y="126" font-size="13" font-weight="700" fill="#312E81" text-anchor="middle">Cloud OpenAI-Compat LLMs</text>
+    <text x="528" y="146" font-size="11.5" fill="#4338CA" text-anchor="middle">DeepSeek · Qwen · GLM</text>
+    <text x="528" y="165" font-size="11" fill="#6366F1" text-anchor="middle">Vision + Tool Calling + Memory</text>
+
+    <rect x="648" y="102" width="212" height="82" rx="10" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1.2"/>
+    <text x="754" y="126" font-size="13" font-weight="700" fill="#4C1D95" text-anchor="middle">External MCP Clients</text>
+    <text x="754" y="146" font-size="11.5" fill="#6D28D9" text-anchor="middle">Claude · Cursor · Antigravity</text>
+    <text x="754" y="165" font-size="11" fill="#7C3AED" text-anchor="middle">Direct ESP32-P4 Tool Control</text>
+
+    <rect x="874" y="102" width="194" height="82" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="971" y="126" font-size="13" font-weight="700" fill="#1E293B" text-anchor="middle">Controlled Targets</text>
+    <text x="971" y="146" font-size="11.5" fill="#475569" text-anchor="middle">Windows PC Desktop GUI</text>
+    <text x="971" y="165" font-size="11" fill="#64748B" text-anchor="middle">Android (ADB) · HarmonyOS (HDC)</text>
+  </g>
+
+  <!-- Connector 4 <-> 3 -->
+  <line x1="302" y1="204" x2="302" y2="232" stroke="#64748B" stroke-width="1.8" marker-start="url(#arrowUp)" marker-end="url(#arrowDown)"/>
+  <line x1="528" y1="204" x2="528" y2="232" stroke="#64748B" stroke-width="1.8" marker-start="url(#arrowUp)" marker-end="url(#arrowDown)"/>
+  <line x1="754" y1="204" x2="754" y2="232" stroke="#64748B" stroke-width="1.8" marker-start="url(#arrowUp)" marker-end="url(#arrowDown)"/>
+  <line x1="971" y1="204" x2="971" y2="232" stroke="#64748B" stroke-width="1.8" marker-start="url(#arrowUp)" marker-end="url(#arrowDown)"/>
+  <rect x="430" y="207" width="260" height="22" rx="11" fill="#E2E8F0"/>
+  <text x="560" y="222" font-size="11" font-weight="700" fill="#334155" text-anchor="middle">OpenAI API · MCP JSON-RPC 2.0 · ADB / HDC</text>
+
+  <!-- ==================== LAYER 3: PC AI AGENT GATEWAY & MCP ==================== -->
+  <g filter="url(#shadow)">
+    <rect x="36" y="236" width="1048" height="114" rx="14" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5"/>
+    <path d="M 36 250 Q 36 236 50 236 L 178 236 L 178 350 L 50 350 Q 36 350 36 336 Z" fill="#2563EB"/>
+    <text x="107" y="285" font-size="13" font-weight="800" fill="#FFFFFF" text-anchor="middle">LAYER 3</text>
+    <text x="107" y="305" font-size="12" font-weight="600" fill="#DBEAFE" text-anchor="middle">PC AI Gateway</text>
+    <text x="107" y="322" font-size="12" font-weight="600" fill="#DBEAFE" text-anchor="middle">&amp; MCP Server</text>
+
+    <rect x="196" y="252" width="168" height="82" rx="10" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+    <text x="280" y="276" font-size="12.5" font-weight="700" fill="#1E3A8A" text-anchor="middle">Gateway Server</text>
+    <text x="280" y="295" font-size="11" fill="#1D4ED8" text-anchor="middle">server.py (:8765)</text>
+    <text x="280" y="314" font-size="10.5" fill="#3B82F6" text-anchor="middle">Web UI + Keep-Alive Pool</text>
+
+    <rect x="376" y="252" width="168" height="82" rx="10" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+    <text x="460" y="276" font-size="12.5" font-weight="700" fill="#1E3A8A" text-anchor="middle">MCP Hardware Server</text>
+    <text x="460" y="295" font-size="11" fill="#1D4ED8" text-anchor="middle">mcp_server.py (stdio)</text>
+    <text x="460" y="314" font-size="10.5" fill="#3B82F6" text-anchor="middle">6 Native ESP32-P4 Tools</text>
+
+    <rect x="556" y="252" width="168" height="82" rx="10" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+    <text x="640" y="276" font-size="12.5" font-weight="700" fill="#1E3A8A" text-anchor="middle">Voice &amp; Music Engine</text>
+    <text x="640" y="295" font-size="11" fill="#1D4ED8" text-anchor="middle">sherpa-onnx + Warm TTS</text>
+    <text x="640" y="314" font-size="10.5" fill="#3B82F6" text-anchor="middle">~100ms Wake · 15ms TTS</text>
+
+    <rect x="736" y="252" width="168" height="82" rx="10" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+    <text x="820" y="276" font-size="12.5" font-weight="700" fill="#1E3A8A" text-anchor="middle">Autonomous Agents</text>
+    <text x="820" y="295" font-size="11" fill="#1D4ED8" text-anchor="middle">tools_agent / android</text>
+    <text x="820" y="314" font-size="10.5" fill="#3B82F6" text-anchor="middle">Visual GUI Multi-Step Loop</text>
+
+    <rect x="916" y="252" width="152" height="82" rx="10" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.2"/>
+    <text x="992" y="276" font-size="12.5" font-weight="700" fill="#065F46" text-anchor="middle">Virtual P4 Sim</text>
+    <text x="992" y="295" font-size="11" fill="#047857" text-anchor="middle">demo_board.py</text>
+    <text x="992" y="314" font-size="10.5" fill="#059669" text-anchor="middle">Zero-Hardware --demo</text>
+  </g>
+
+  <!-- Connector 3 <-> 2 -->
+  <line x1="360" y1="354" x2="360" y2="382" stroke="#64748B" stroke-width="1.8" marker-start="url(#arrowUp)" marker-end="url(#arrowDown)"/>
+  <line x1="760" y1="354" x2="760" y2="382" stroke="#64748B" stroke-width="1.8" marker-start="url(#arrowUp)" marker-end="url(#arrowDown)"/>
+  <rect x="405" y="357" width="310" height="22" rx="11" fill="#E2E8F0"/>
+  <text x="560" y="372" font-size="11" font-weight="700" fill="#334155" text-anchor="middle">Wi-Fi 6 / RMII LAN · HTTP JSON · JPEG Stream · 16kHz WAV</text>
+
+  <!-- ==================== LAYER 2: ESP32-P4 FIRMWARE SERVICES & LVGL ==================== -->
+  <g filter="url(#shadow)">
+    <rect x="36" y="386" width="1048" height="114" rx="14" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.5"/>
+    <path d="M 36 400 Q 36 386 50 386 L 178 386 L 178 500 L 50 500 Q 36 500 36 486 Z" fill="#0D9488"/>
+    <text x="107" y="435" font-size="13" font-weight="800" fill="#FFFFFF" text-anchor="middle">LAYER 2</text>
+    <text x="107" y="455" font-size="12" font-weight="600" fill="#CCFBF1" text-anchor="middle">ESP32-P4</text>
+    <text x="107" y="472" font-size="12" font-weight="600" fill="#CCFBF1" text-anchor="middle">Firmware &amp; LVGL</text>
+
+    <rect x="196" y="402" width="168" height="82" rx="10" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+    <text x="280" y="426" font-size="12.5" font-weight="700" fill="#134E4A" text-anchor="middle">10.1" LVGL Smart UI</text>
+    <text x="280" y="445" font-size="11" fill="#0F766E" text-anchor="middle">main.c + CJK Fonts</text>
+    <text x="280" y="464" font-size="10.5" fill="#0D9488" text-anchor="middle">Light Hub · Mascot · Touch</text>
+
+    <rect x="376" y="402" width="168" height="82" rx="10" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+    <text x="460" y="426" font-size="12.5" font-weight="700" fill="#134E4A" text-anchor="middle">AI Brain Client</text>
+    <text x="460" y="445" font-size="11" fill="#0F766E" text-anchor="middle">ai_brain.c (SSE/JSON)</text>
+    <text x="460" y="464" font-size="10.5" fill="#0D9488" text-anchor="middle">Engine Switch · Hands-Free</text>
+
+    <rect x="556" y="402" width="168" height="82" rx="10" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+    <text x="640" y="426" font-size="12.5" font-weight="700" fill="#134E4A" text-anchor="middle">Vision &amp; Audio Engines</text>
+    <text x="640" y="445" font-size="11" fill="#0F766E" text-anchor="middle">camera / audio_engine.c</text>
+    <text x="640" y="464" font-size="10.5" fill="#0D9488" text-anchor="middle">HW ISP 34.6fps · Barge-In</text>
+
+    <rect x="736" y="402" width="168" height="82" rx="10" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+    <text x="820" y="426" font-size="12.5" font-weight="700" fill="#134E4A" text-anchor="middle">Web Portal &amp; Mirror</text>
+    <text x="820" y="445" font-size="11" fill="#0F766E" text-anchor="middle">web_portal / screen_mirror</text>
+    <text x="820" y="464" font-size="10.5" fill="#0D9488" text-anchor="middle">REST API · Remote Touch</text>
+
+    <rect x="916" y="402" width="152" height="82" rx="10" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+    <text x="992" y="426" font-size="12.5" font-weight="700" fill="#134E4A" text-anchor="middle">Peripherals &amp; RF</text>
+    <text x="992" y="445" font-size="11" fill="#0F766E" text-anchor="middle">rf_radar / USB / SD</text>
+    <text x="992" y="464" font-size="10.5" fill="#0D9488" text-anchor="middle">4G Scan · HID/MSC · BLE</text>
+  </g>
+
+  <!-- Connector 2 <-> 1 -->
+  <line x1="360" y1="504" x2="360" y2="532" stroke="#64748B" stroke-width="1.8" marker-start="url(#arrowUp)" marker-end="url(#arrowDown)"/>
+  <line x1="760" y1="504" x2="760" y2="532" stroke="#64748B" stroke-width="1.8" marker-start="url(#arrowUp)" marker-end="url(#arrowDown)"/>
+  <rect x="385" y="507" width="350" height="22" rx="11" fill="#E2E8F0"/>
+  <text x="560" y="522" font-size="11" font-weight="700" fill="#334155" text-anchor="middle">MIPI-DSI · MIPI-CSI · I2S · SDIO / SDMMC · RMII · USB Host</text>
+
+  <!-- ==================== LAYER 1: HARDWARE & SILICON (HAL) ==================== -->
+  <g filter="url(#shadow)">
+    <rect x="36" y="536" width="1048" height="114" rx="14" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1.5"/>
+    <path d="M 36 550 Q 36 536 50 536 L 178 536 L 178 650 L 50 650 Q 36 650 36 636 Z" fill="#1E354D"/>
+    <text x="107" y="585" font-size="13" font-weight="800" fill="#FCD34D" text-anchor="middle">LAYER 1</text>
+    <text x="107" y="605" font-size="12" font-weight="600" fill="#E2E8F0" text-anchor="middle">Silicon &amp;</text>
+    <text x="107" y="622" font-size="12" font-weight="600" fill="#E2E8F0" text-anchor="middle">Hardware HAL</text>
+
+    <rect x="196" y="552" width="212" height="82" rx="10" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+    <text x="302" y="576" font-size="13" font-weight="700" fill="#78350F" text-anchor="middle">ESP32-P4 Dual RISC-V</text>
+    <text x="302" y="596" font-size="11.5" fill="#92400E" text-anchor="middle">400 MHz · 32MB PSRAM · 16MB Flash</text>
+    <text x="302" y="615" font-size="11" fill="#B45309" text-anchor="middle">HW ISP · HW JPEG · ~16.5MB Free</text>
+
+    <rect x="422" y="552" width="212" height="82" rx="10" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+    <text x="528" y="576" font-size="13" font-weight="700" fill="#78350F" text-anchor="middle">Display &amp; Camera</text>
+    <text x="528" y="596" font-size="11.5" fill="#92400E" text-anchor="middle">10.1" MIPI-DSI Capacitive Touch</text>
+    <text x="528" y="615" font-size="11" fill="#B45309" text-anchor="middle">OV5647 2-Lane MIPI-CSI (0x36)</text>
+
+    <rect x="648" y="552" width="212" height="82" rx="10" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+    <text x="754" y="576" font-size="13" font-weight="700" fill="#78350F" text-anchor="middle">Audio &amp; Dual Networking</text>
+    <text x="754" y="596" font-size="11.5" fill="#92400E" text-anchor="middle">ES8311 + 8Ω 2W Speaker (GPIO53)</text>
+    <text x="754" y="615" font-size="11" fill="#B45309" text-anchor="middle">ESP32-C6 Wi-Fi 6 + IP101GRI RMII</text>
+
+    <rect x="874" y="552" width="194" height="82" rx="10" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+    <text x="971" y="576" font-size="13" font-weight="700" fill="#78350F" text-anchor="middle">Storage &amp; Companion</text>
+    <text x="971" y="596" font-size="11.5" fill="#92400E" text-anchor="middle">SDMMC Slot 0 · USB HID/MSC</text>
+    <text x="971" y="615" font-size="11" fill="#B45309" text-anchor="middle">Optional ESP32-S3 LTE Radar</text>
+  </g>
+</svg>

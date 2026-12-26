@@ -36,6 +36,9 @@ import tools_agent as ta
 import android_agent as aa
 import local_stt as lstt
 import muse_bridge as mb
+import demo_board
+
+DEMO_MODE = False
 
 # Force IPv4 DNS resolution (eliminates Windows IPv6 stall)
 _ORIG_GETADDRINFO = socket.getaddrinfo
@@ -291,6 +294,10 @@ def _fast_http_request(url, method="GET", headers=None, body=None, timeout=35, k
 
 
 def board_request(path, method="GET", json_body=None, raw_body=None, content_type=None, timeout=6, keep_alive=False):
+    if DEMO_MODE:
+        return demo_board.get_demo_board().handle_request(
+            path, method=method, json_body=json_body, raw_body=raw_body
+        )
     with STATE_LOCK:
         board_ip = CONFIG.get("board_ip", "172.20.10.2").strip()
     url = f"http://{board_ip}{path}"
@@ -2510,7 +2517,9 @@ def _handle_muse_gadget_command(cmd, params, timeout=None):
         return {"ok": False, "error": str(e)}
 
 
-def main(open_ui=False):
+def main(open_ui=False, demo=False):
+    global DEMO_MODE
+    DEMO_MODE = bool(demo)
     url = f"http://127.0.0.1:{PORT}"
     try:
         server = GatewayServer(("0.0.0.0", PORT), GatewayHandler)
@@ -2531,12 +2540,13 @@ def main(open_ui=False):
     if open_ui:
         webbrowser.open(url)
     print("=" * 68)
-    print("  小P (P4-Jarvis) 极速 AI Agent 网关 + 音乐点歌台已启动！")
+    mode_tag = " [VIRTUAL ESP32-P4 DEMO MODE]" if DEMO_MODE else ""
+    print(f"  小P (P4-Jarvis) 极速 AI Agent 网关 + 音乐点歌台已启动！{mode_tag}")
     print(f"  电脑浏览器访问 : http://127.0.0.1:{PORT}")
     print(f"  开发板专属 API : http://{lan_ip}:{PORT}/v1/chat/completions")
     print(f"  当前主大脑模型 : {CONFIG.get('cloud_model')} (effort={CONFIG.get('reasoning_effort', 'high')})")
     print(f"  已挂载 AI 技能 : 听歌点歌 | 查天气 | 联网搜资料 | 控电脑 | 看电脑屏 | 控板子拍照")
-    print(f"  开发板目标 IP  : {CONFIG.get('board_ip')}")
+    print(f"  开发板目标 IP  : {'Virtual ESP32-P4 Simulator (--demo)' if DEMO_MODE else CONFIG.get('board_ip')}")
     print("=" * 68)
     try:
         server.serve_forever()
@@ -2546,4 +2556,4 @@ def main(open_ui=False):
 
 
 if __name__ == "__main__":
-    main(open_ui="--open-ui" in sys.argv[1:])
+    main(open_ui="--open-ui" in sys.argv[1:], demo="--demo" in sys.argv[1:])

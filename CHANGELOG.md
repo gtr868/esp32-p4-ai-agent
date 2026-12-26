@@ -2,6 +2,14 @@
 
 All notable changes to **ESP32-P4 AI Agent (P4-Jarvis)** are documented in this file.
 
+## [v1.1.0] - 2026-12-26
+
+### Added
+* **Standard MCP Hardware Server (`pc_ai_gateway/mcp_server.py`)**: Pure-Python stdio JSON-RPC 2.0 Model Context Protocol server exposing 6 live ESP32-P4 tools (`p4_get_status`, `p4_capture_photo`, `p4_capture_screen`, `p4_show_message`, `p4_play_audio`, `p4_speak_tts`) for Claude Desktop, Cursor, and Antigravity.
+* **Zero-Hardware Virtual Board Simulator (`pc_ai_gateway/demo_board.py` + `server.py --demo`)**: Run the complete Web Console, Screen Mirror, and MCP server in 30 seconds without physical hardware.
+* **One-Click Browser Web Flasher (`docs/flash/index.html` + `manifest.json`)**: ESP Web Tools page for zero-compile Chrome/Edge flashing of `v1.0.0` merged firmware.
+* **International-First Docs & Layered Vector Architecture**: Switched `README.md` to English-first (`README_CN.md` for Chinese), replaced Mermaid with a custom layered SVG architecture diagram (`docs/images/architecture.svg`), and expanded CI unit tests (`test_mcp_and_demo.py`).
+
 ## [v1.0.0] - 2026-12-25
 
 ### Added

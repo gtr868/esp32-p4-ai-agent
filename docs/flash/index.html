@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32-P4 AI Agent · Web Flasher</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    :root {
+      --bg: #f5f7fc;
+      --card: #ffffff;
+      --navy: #1e354d;
+      --indigo: #6366f1;
+      --gold: #e5a93c;
+      --slate: #52657c;
+      --border: #dde5f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: linear-gradient(135deg, #f7f9fd 0%, #eaf0fa 100%);
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 720px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 36px;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08);
+    }
+    .eyebrow {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: var(--gold);
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 8px 0 10px;
+      font-size: 30px;
+      line-height: 1.2;
+    }
+    p.sub {
+      margin: 0 0 24px;
+      color: var(--slate);
+      line-height: 1.6;
+    }
+    .flash-box {
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 16px;
+      padding: 24px;
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    esp-web-install-button button {
+      background: linear-gradient(135deg, var(--indigo), #4f46e5);
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      padding: 14px 28px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(99, 102, 241, 0.28);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .item {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .item b { display: block; margin-bottom: 4px; font-size: 13px; }
+    .item span { font-size: 12.5px; color: var(--slate); }
+    pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 14px 16px;
+      border-radius: 12px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .footer {
+      margin-top: 20px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--slate);
+    }
+    .footer a { color: var(--indigo); text-decoration: none; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="eyebrow">PRECISION VECTOR · ONE-CLICK WEB FLASHER</div>
+    <h1>ESP32-P4 AI Agent (P4-Jarvis) v1.0.0</h1>
+    <p class="sub">
+      Flash prebuilt firmware directly to your <b>Waveshare ESP32-P4-WIFI6-DEV-KIT</b> from Chrome or Edge — no ESP-IDF installation required.<br/>
+      打开 Chrome / Edge 浏览器，插上开发板 Type-C 线，点击下方按钮即可一键免编译烧录！
+    </p>
+
+    <div class="flash-box">
+      <esp-web-install-button manifest="./manifest.json">
+        <button slot="activate">⚡ Flash ESP32-P4 Firmware (v1.0.0)</button>
+        <span slot="unsupported">Your browser does not support WebSerial. Please use Chrome or Edge on desktop.</span>
+        <span slot="not-allowed">WebSerial requires HTTPS (GitHub Pages) or localhost.</span>
+      </esp-web-install-button>
+    </div>
+
+    <div class="grid">
+      <div class="item">
+        <b>Target Hardware</b>
+        <span>Waveshare ESP32-P4-WIFI6-DEV-KIT (16MB Flash, 32MB PSRAM)</span>
+      </div>
+      <div class="item">
+        <b>Display &amp; Camera</b>
+        <span>10.1" MIPI-DSI Touch + OV5647 MIPI-CSI + ES8311 Audio</span>
+      </div>
+      <div class="item">
+        <b>Merged Image Offset</b>
+        <span>0x00000 (Bootloader + Partition Table + App, DIO 80MHz)</span>
+      </div>
+    </div>
+
+    <p style="margin:0 0 8px;font-size:13.5px;font-weight:700;">Prefer CLI flashing with <code>esptool</code>?</p>
+    <pre>pip install esptool
+esptool.py --chip esp32p4 -p COM8 -b 460800 write_flash 0x0 esp32-p4-ai-agent-v1.0.0-merged.bin</pre>
+
+    <div class="footer">
+      <a href="https://github.com/gtr868/esp32-p4-ai-agent">← Back to GitHub Repository</a>
+      <a href="https://github.com/gtr868/esp32-p4-ai-agent/releases">Download Release Binaries</a>
+    </div>
+  </main>
+</body>
+</html>
