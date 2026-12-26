@@ -94,7 +94,8 @@ class VirtualESP32P4Board:
         for p in candidates:
             if os.path.isfile(p):
                 if p.lower().endswith(".jpg") or p.lower().endswith(".jpeg"):
-                    raw = open(p, "rb").read()
+                    with open(p, "rb") as f:
+                        raw = f.read()
                 else:
                     try:
                         from PIL import Image
