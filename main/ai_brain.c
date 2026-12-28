@@ -1,6 +1,7 @@
 #include "ai_brain.h"
 #include "camera_engine.h"
 #include "audio_engine.h"
+#include "offline_sr.h"
 #include "net_manager.h"
 
 #include <stdio.h>
@@ -960,6 +961,26 @@ static void ai_worker_task(void *arg)
             }
 
             int64_t now_us = esp_timer_get_time();
+            static int64_t s_offline_wake_until_us = 0;
+            char wake_lbl[32] = {0};
+            if (offline_sr_consume_wake(wake_lbl, sizeof(wake_lbl))) {
+                /* 0ms Offline WakeNet9 wakeup -> immediately open active listening (no cloud wake STT!) */
+                s_offline_wake_until_us = now_us + 18000000LL;
+                s_hf_cooldown_until_us = 0;
+                s_hf_recording = true;
+                hf_voice_ticks = 0;
+                hf_rec_start_us = now_us;
+                hf_last_voice_us = now_us;
+                lock_ai();
+                s_st.voice_recording = true;
+                s_st.voice_with_vision = false;
+                s_st.state = AI_STATE_RECORDING_VOICE;
+                snprintf(s_st.status_note, sizeof(s_st.status_note), "0ms 已唤醒【%s】，请直接说指令...", wake_lbl);
+                unlock_ai();
+                audio_engine_start_record();
+                ESP_LOGI(TAG, "[OfflineSR] 0ms WakeNet9 (%s) -> recording user command immediately!", wake_lbl);
+                continue;
+            }
             if (audio_engine_consume_barge_in()) {
                 /* User interrupted Jarvis mid-speech -> skip echo cooldown and record immediately! */
                 s_hf_cooldown_until_us = 0;
@@ -993,7 +1014,7 @@ static void ai_worker_task(void *arg)
             if (!ast.ready) continue;
 
             if (!s_hf_recording) {
-                if (ast.mic_level >= 25) {
+                if (ast.voice_active && ast.mic_level >= 22) {
                     hf_voice_ticks++;
                     if (hf_voice_ticks >= 2) {
                         /* ~100ms sustained voice detected -> start auto capture */
@@ -1032,10 +1053,18 @@ static void ai_worker_task(void *arg)
                 unlock_ai();
                 audio_engine_stop_record();
                 vTaskDelay(pdMS_TO_TICKS(25));
+                if (offline_sr_recently_handled_cmd()) {
+                    ESP_LOGI(TAG, "[OfflineSR] Already executed locally by MultiNet7 -> skipping cloud STT!");
+                    lock_ai();
+                    if (!s_st.busy) s_st.state = AI_STATE_IDLE;
+                    unlock_ai();
+                    continue;
+                }
                 ESP_LOGI(TAG, "[HandsFree] Auto-stopped after %lld ms (sil=%lld ms)",
                          (long long)dur_ms, (long long)sil_ms);
                 memset(&job, 0, sizeof(job));
-                job.type = AI_JOB_HF_VOICE;
+                /* If woken by 0ms offline WakeNet9 within 18s, bypass cloud wake-word filter (AI_JOB_VOICE)! */
+                job.type = (now_us < s_offline_wake_until_us) ? AI_JOB_VOICE : AI_JOB_HF_VOICE;
                 /* Fall straight into normal AI job processing below */
             }
         }

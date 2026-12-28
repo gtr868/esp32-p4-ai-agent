@@ -3,17 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>小P 智行中控 (P4-Jarvis) · AI Agent 控制台 &amp; 音乐点歌台</title>
+<title>小P 智行中控 (P4-Jarvis) · Jarvis 主动式桌面智能体中枢</title>
 <style>
 :root{
   --bg:#f5f6fa;
   --card:#ffffff;
   --ink:#1b1f2e;
   --ink2:#5d6578;
+  --ink3:#8c95aa;
   --muted:#949cb0;
   --line:#eceff6;
   --rose:#e83a82;
   --violet:#a855f7;
+  --purple:#7c3aed;
   --grad:linear-gradient(135deg,#ec3b83 0%,#cf48c4 55%,#9b5cf6 100%);
   --grad-soft:linear-gradient(135deg,#fff0f6 0%,#f5f0ff 100%);
   --plum:#3a3248;
@@ -342,17 +344,27 @@ button{font-family:inherit;cursor:pointer}
 }
 .btn:hover:not(:disabled){background:#fff;border-color:#d8dfef;transform:translateY(-1px)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
-.btn-primary{
-  background:var(--grad);color:#fff;border:none;
+.btn-primary, .btn.btn-primary{
+  background:var(--grad);color:#ffffff;border:none;
   padding:10px 22px;border-radius:999px;font-size:13px;font-weight:700;
   box-shadow:0 6px 18px rgba(232,58,130,0.28);transition:all .16s ease;
 }
-.btn-primary:hover{filter:brightness(1.06);transform:translateY(-1px)}
-.btn-green{background:#eafaf1;border-color:#bbf0d2;color:#14804a}
+.btn-primary:hover, .btn.btn-primary:hover{background:var(--grad);color:#ffffff;filter:brightness(1.06);transform:translateY(-1px)}
+.btn-green, .btn-mint{background:#eafaf1;border-color:#bbf0d2;color:#14804a}
+.btn-green:hover, .btn-mint:hover{background:#dcfce7;border-color:#86efac;color:#14532d}
 .btn-amber{background:#fff6e6;border-color:#fde0b2;color:#b45309}
 .btn-purple{background:#f4f0ff;border-color:#dfd3ff;color:#6d28d9}
+.btn-purple:hover{background:#ede9fe;border-color:#c4b5fd;color:#5b21b6}
+.btn-soft{background:#f4f6fb;border-color:#dce2ef;color:#334155}
+.btn-soft:hover{background:#e9eef8;border-color:#cbd5e1;color:#0f172a}
+.btn-dark{background:#0f172a;border-color:#38bdf8;color:#38bdf8}
+.btn-dark:hover{background:#1e293b;color:#7dd3fc}
 .btn-red{background:#fff1f3;border-color:#ffd4dc;color:#e11d48}
 .btn-plum{background:var(--plum);border-color:var(--plum);color:#fff}
+.kv-box{background:#f8f9fd;border:1px solid #eceff6;border-radius:16px;padding:10px 14px;display:flex;flex-direction:column;gap:6px}
+.kv{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px}
+.kv .k{color:var(--ink2);font-weight:600}
+.kv .v{color:var(--ink);font-weight:700;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:68%}
 
 input[type=text],input[type=password],input[type=number],select,textarea{
   width:100%;padding:11px 14px;border-radius:14px;
@@ -444,7 +456,8 @@ textarea{min-height:84px;resize:vertical}
 
     <nav class="nav-tabs" aria-label="主功能切换">
       <button class="nav-tab active" data-tab="home" onclick="switchTab('home')">🏠 智控首页</button>
-      <button class="nav-tab" data-tab="music" onclick="switchTab('music')">🎵 音乐点歌</button>
+      <button class="nav-tab" data-tab="proactive" onclick="switchTab('proactive');pollProactive()">🚀 主动中枢</button>
+      <button class="nav-tab" data-tab="vision" onclick="switchTab('vision');refreshVisionMirror()">📹 视觉与投屏</button>
       <button class="nav-tab" data-tab="settings" onclick="switchTab('settings')">🧠 大脑与唤醒</button>
       <button class="nav-tab" data-tab="muse" onclick="switchTab('muse')">✨ Muse与射频</button>
     </nav>
@@ -549,19 +562,19 @@ textarea{min-height:84px;resize:vertical}
 
         <!-- AIMA Pastel 2x2 Bento Quick-Service Cards -->
         <div class="bento-grid">
-          <button class="bento pink" onclick="switchTab('music')">
+          <button class="bento pink" onclick="switchTab('proactive');pollProactive()">
             <div>
-              <div class="bt-t">音乐点歌台</div>
-              <div class="bt-s" id="bentoMusicSub">内置曲库 · 电脑/小P双输出</div>
+              <div class="bt-t">AIDA64 副屏 &amp; 场景</div>
+              <div class="bt-s" id="bentoProSub">RTX 4060 遥测 · 四端一键联动</div>
             </div>
-            <div class="bt-ico">🎵</div>
+            <div class="bt-ico">🚀</div>
           </button>
-          <button class="bento lav" onclick="switchTab('muse')">
+          <button class="bento lav" onclick="switchTab('vision');refreshVisionMirror()">
             <div>
-              <div class="bt-t">Meta Muse 联动</div>
-              <div class="bt-s" id="bentoMuseSub">云端直连 · 手机蓝牙配对</div>
+              <div class="bt-t">视觉监控 &amp; 投屏</div>
+              <div class="bt-s">ISP 滤镜 · 人脸 AI · 网页反控</div>
             </div>
-            <div class="bt-ico">✨</div>
+            <div class="bt-ico">📹</div>
           </button>
           <button class="bento sky" onclick="switchTab('muse')">
             <div>
@@ -597,12 +610,12 @@ textarea{min-height:84px;resize:vertical}
         <div class="chat-box" id="chatBox"></div>
 
         <div class="quick-chips">
-          <button onclick="quickAsk('我想听歌，放一首天空之城')">🎵 放首天空之城</button>
-          <button onclick="quickAsk('北京今天天气怎么样？需要穿什么衣服？')">🌤️ 查北京天气</button>
+          <button onclick="callBoardMcp('self.screen.open_pc_dashboard',{enable:true})">🖥️ 切 10.1 寸性能副屏</button>
+          <button onclick="runProScene('care_msg')">💬 拟好给宝宝关心消息</button>
+          <button onclick="quickAsk('郑州今天天气怎么样？需要穿什么衣服？')">🌤️ 查郑州天气</button>
           <button onclick="quickAsk('帮我看看我现在电脑屏幕上显示的是什么内容？')">💻 看电脑屏幕</button>
           <button onclick="quickAsk('帮我用开发板摄像头拍一张照片看看眼前有什么？')">📷 遥控板子拍照</button>
-          <button onclick="quickAsk('帮我联网搜一下 ESP32-P4 的核心亮点')">🔍 联网搜资料</button>
-          <button onclick="quickAsk('帮我在电脑上打开计算器')">🧮 打开计算器</button>
+          <button onclick="switchTab('proactive');pollProactive()">🎛️ 打开四端场景流台</button>
         </div>
 
         <div class="opts">
@@ -618,50 +631,54 @@ textarea{min-height:84px;resize:vertical}
     </div>
   </section>
 
-  <!-- ==================== TAB 2: 音乐点歌台 ==================== -->
-  <section class="tab-panel" id="tab-music">
-    <div class="card">
-      <div class="card-hdr">
-        <div>
-          <h2 class="card-title">🎵 小P 音乐点歌台</h2>
-          <div class="card-sub">支持语音喊「我想听歌」、电脑音响 / ESP32-P4 8Ω 喇叭实时无缝切换、B 站网页歌曲投屏</div>
-        </div>
-        <span class="pill gw" id="musicSrc">内置 5 首纯音乐 + 在线搜歌</span>
-      </div>
-
-      <div class="music-hero" id="musicNowBox">
-        <div style="display:flex;align-items:center;gap:14px;min-width:260px;flex:1">
-          <div class="music-disc">♪</div>
+  <!-- ==================== TAB 2: 视觉监控、人脸 AI & 10.1 寸大屏镜像反控 ==================== -->
+  <section class="tab-panel" id="tab-vision">
+    <div class="grid2" style="align-items:start">
+      <div class="card">
+        <div class="card-hdr">
           <div>
-            <div style="font-size:15px;font-weight:800;color:var(--ink)" id="musicTitle">未播放（点击下方曲目或直接喊「你好，小P，我想听歌」）</div>
-            <div style="font-size:12px;color:var(--ink2);margin-top:4px">可将自己的 MP3 / WAV 放入 <code>pc_ai_gateway\music</code> 文件夹自动识别</div>
+            <h2 class="card-title">🖥️ 10.1 寸 ESP32-P4 实时镜像与鼠标反控</h2>
+            <div class="card-sub">直接点击下方画面即可远程触控 10.1 寸大屏（无需开独立投屏窗口）</div>
           </div>
+          <button class="btn-primary" onclick="refreshVisionMirror()">🔄 刷新大屏</button>
+        </div>
+        <div style="position:relative;border-radius:20px;overflow:hidden;background:#0f172a;border:1px solid #e4e8f2;min-height:290px;display:flex;align-items:center;justify-content:center">
+          <img id="visionMirrorImg" alt="10.1寸大屏实时镜像" style="width:100%;max-height:360px;object-fit:contain;cursor:crosshair;display:none" onclick="clickMirrorScreen(event)">
+          <div id="visionMirrorPh" style="color:#94a3b8;font-size:13px;padding:24px;text-align:center">等待 ESP32-P4 开发板连网上线后显示 10.1 寸实时镜像画面</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn" onclick="musicAct('prev')" aria-label="上一首">⏮ 上一首</button>
-          <button class="btn-primary" id="mPlayPause" onclick="togglePlayPause()">▶ 播放</button>
-          <button class="btn" onclick="musicAct('next')" aria-label="下一首">⏭ 下一首</button>
-          <button class="btn btn-red" onclick="musicAct('stop')">⏹ 停止</button>
+          <button class="btn btn-dark" style="flex:1" onclick="callBoardMcp('self.screen.open_pc_dashboard',{enable:true})">📊 切 AIDA64 副屏</button>
+          <button class="btn btn-purple" style="flex:1" onclick="callBoardMcp('self.screen.set_standby',{enable:true})">🌙 极简待机时钟</button>
+          <button class="btn btn-soft" style="flex:1" onclick="callBoardMcp('self.ui.set_dark_mode',{enable:true})">🕶️ 夜间深色模式</button>
+          <button class="btn btn-soft" style="flex:1" onclick="callBoardMcp('self.ui.set_dark_mode',{enable:false})">☀️ 珠光浅色模式</button>
         </div>
       </div>
 
-      <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <input type="text" id="musicQuery" style="flex:1;min-width:240px" placeholder="搜歌点播（如：周杰伦 晴天、孤勇者、天空之城，回车即播）..." onkeydown="if(event.key==='Enter')searchMusic()">
-        <button class="btn-primary" onclick="searchMusic()">🔍 点歌播放</button>
-        <button class="btn btn-purple" id="tabSearch">📺 B站搜歌</button>
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">📹 OV5647 硬件 ISP 相机 &amp; ESP-WHO 人脸 AI</h2>
+            <div class="card-sub">硬件双边降噪 + 锐化 + 色彩 4 滤镜 · 81 端口实时 MJPEG 视频流 · 本地刷脸迎宾</div>
+          </div>
+          <button class="btn-primary" onclick="toggleMjpegStream()">▶ 实时视频流</button>
+        </div>
+        <div style="position:relative;border-radius:20px;overflow:hidden;background:#0f172a;border:1px solid #e4e8f2;min-height:290px;display:flex;align-items:center;justify-content:center">
+          <img id="visionCamImg" alt="OV5647 实时画面" style="width:100%;max-height:360px;object-fit:contain;display:none">
+          <div id="visionCamPh" style="color:#94a3b8;font-size:13px;padding:24px;text-align:center">点击右上角【实时视频流】查看 81 端口硬件 MJPEG 视频，或点下方【抓拍照片】</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-soft" style="flex:1" onclick="callBoardMcp('self.camera.set_isp_preset',{preset:0})">🎨 标准自然</button>
+          <button class="btn btn-purple" style="flex:1" onclick="callBoardMcp('self.camera.set_isp_preset',{preset:1})">✨ 电影通透</button>
+          <button class="btn btn-dark" style="flex:1" onclick="callBoardMcp('self.camera.set_isp_preset',{preset:2})">🌙 夜景降噪</button>
+          <button class="btn btn-amber" style="flex:1" onclick="callBoardMcp('self.camera.set_isp_preset',{preset:3})">📄 文档锐化</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-green" style="flex:1" onclick="callBoardMcp('self.camera.take_photo',{play_sfx:true});setTimeout(refreshCamSnap,1200)">📷 咔嚓抓拍</button>
+          <button class="btn btn-purple" style="flex:1" onclick="callBoardMcp('self.vision.set_face_ai',{enable:true,recognize:true})">👁️ 开启人脸 AI</button>
+          <button class="btn btn-amber" style="flex:1" onclick="callBoardMcp('self.vision.enroll_face',{})">➕ 录入主人人脸</button>
+          <button class="btn btn-red" style="flex:1" onclick="callBoardMcp('self.vision.clear_faces',{})">🗑️ 清空人脸库</button>
+        </div>
       </div>
-
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 14px;background:#f8f9fc;border-radius:16px;border:1px solid #eceff6">
-        <strong style="font-size:13px;color:var(--ink);margin-right:4px">🔊 播放输出切换</strong>
-        <button class="btn btn-purple" id="tabConnect">连接歌曲标签页</button>
-        <button class="btn btn-amber" id="tabBoard" disabled>切到小P喇叭</button>
-        <button class="btn btn-green" id="tabPC" disabled>切回电脑</button>
-        <button class="btn" id="tabRandom" disabled>随机输出</button>
-        <button class="btn btn-red" id="tabDisconnect" disabled>结束连接</button>
-        <small id="tabAudioStatus" role="status" style="width:100%;font-size:12px;color:var(--ink2);margin-top:4px">选择下方曲目，或连接正在播歌的标签页。小P大屏的「音频」页也能实时控制。</small>
-      </div>
-
-      <div class="track-list" id="trackList"></div>
     </div>
   </section>
 
@@ -827,6 +844,195 @@ textarea{min-height:84px;resize:vertical}
         </div>
       </div>
     </div>
+
+    <!-- Xiaozhi JSON-RPC 2.0 MCP Server + ESP-WHO Face AI Control Hub -->
+    <div class="grid2" style="margin-top:16px;align-items:start">
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">👤 ESP-WHO 离线人脸检测与身份识别 (ESP32-P4 PIE)</h2>
+            <div class="card-sub">官方 <code>espressif/esp-who</code> (MSR+MNP 5点关键点 + MobileFaceNet INT8) 本地零云端推理，人脸特征永久存 Flash</div>
+          </div>
+        </div>
+        <div class="grid2" style="gap:10px">
+          <button class="btn btn-primary" onclick="callBoardMcp('self.vision.set_face_ai',{enable:true,recognize:true})">👁️ 开启人脸检测 + 识别</button>
+          <button class="btn btn-mint" onclick="callBoardMcp('self.vision.enroll_face',{})">✨ 录入当前主人人脸</button>
+          <button class="btn btn-purple" onclick="callBoardMcp('self.vision.get_face_status',{})">🔍 查询镜头前是谁</button>
+          <button class="btn btn-soft" onclick="callBoardMcp('self.vision.set_face_ai',{enable:false})">⏸️ 休眠人脸 AI</button>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:4px">
+          <button class="btn btn-soft" style="flex:1;color:var(--rose)" onclick="callBoardMcp('self.vision.clear_faces',{})">🗑️ 清空 Flash 人脸库</button>
+          <button class="btn btn-soft" style="flex:1" onclick="callBoardMcp('self.get_device_status',{})">📊 MCP 读全量板端遥测</button>
+        </div>
+        <div class="kv-box" id="mcpOutBox" style="font-family:Consolas,monospace;font-size:12px;color:var(--ink2);white-space:pre-wrap;min-height:52px">等待调用 Xiaozhi MCP / ESP-WHO 工具（开发板联网后一键直通 POST http://开发板IP/mcp）</div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">🔌 Xiaozhi MCP 硬件工具中心 (JSON-RPC 2.0)</h2>
+            <div class="card-sub">标准 <code>POST /mcp</code>（兼容小智 MCP 协议、DeepSeek、小P 7B、Meta Muse 及任意外部 MCP 客户端）</div>
+          </div>
+          <button class="soft-btn" onclick="loadMcpTools()">🔄 刷新工具列表</button>
+        </div>
+        <div id="mcpToolList" style="display:flex;flex-wrap:wrap;gap:8px;max-height:190px;overflow-y:auto"></div>
+      </div>
+    </div>
+
+    <!-- 0ms Offline WakeNet9 + MultiNet7 + Wi-Fi DPP QR + ESP32-C6 SDIO OTA -->
+    <div class="grid2" style="margin-top:16px;align-items:start">
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">🎙️ 板载 0ms 离线唤醒词 & 12 条离线中文指令 (ESP-SR)</h2>
+            <div class="card-sub">WakeNet9 + MultiNet7 (`mn7_cn`) 驻留 16MB Flash 尾部 <code>model</code> 分区，断网也能秒控硬件</div>
+          </div>
+        </div>
+        <div class="kv-box">
+          <div class="kv"><span class="k">当前离线唤醒词</span><span class="v" id="srWakeStatus">你好小智（待连接同步）</span></div>
+          <div class="kv"><span class="k">内置离线指令</span><span class="v" style="font-size:12px;color:var(--ink2)">拍照 / 打开人脸 / 录入人脸 / 调亮屏幕 / 增大音量 / 切换引擎 / 扫描基站 / 扫码配网</span></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-primary" style="flex:1" onclick="setOfflineWakeWord('nihaoxiaozhi')">🔊 你好小智</button>
+          <button class="btn btn-purple" style="flex:1" onclick="setOfflineWakeWord('jarvis')">🤖 Jarvis</button>
+          <button class="btn btn-mint" style="flex:1" onclick="setOfflineWakeWord('hilexin')">⚡ Hi 乐鑫</button>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:4px">
+          <button class="btn btn-soft" style="flex:1" onclick="triggerBoardDpp(true)">📷 大屏弹出 Wi-Fi DPP 扫码配网</button>
+          <button class="btn btn-soft" style="flex:1" onclick="triggerBoardDpp(false)">⏹ 关闭扫码配网</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">🚀 ESP32-C6 协处理器 SDIO 在线 OTA 升级</h2>
+            <div class="card-sub">免拆板、免飞线！直接通过 ESP32-P4 与板载 ESP32-C6 间 40MHz SDIO 总线无线刷写 C6 固件</div>
+          </div>
+        </div>
+        <div class="kv-box">
+          <div class="kv"><span class="k">当前板载 C6 版本</span><span class="v" id="c6FwBadge">待连接开发板</span></div>
+          <div class="kv"><span class="k">OTA 状态</span><span class="v" id="c6OtaNote" style="font-size:12px">选择 ESP32-C6 <code>network_adapter.bin</code> 后点击上传</span></div>
+        </div>
+        <input type="file" id="c6OtaFile" accept=".bin" style="padding:8px;background:#f8f9fd;border:1px dashed var(--line);border-radius:12px;font-size:13px">
+        <div style="height:8px;background:#eef0f6;border-radius:99px;overflow:hidden">
+          <div id="c6OtaBar" style="height:100%;width:0%;background:linear-gradient(90deg,var(--rose),var(--purple));transition:width .25s"></div>
+        </div>
+        <button id="c6OtaBtn" class="btn btn-primary" style="width:100%" onclick="uploadC6Ota()">📡 通过 SDIO 在线升级板载 ESP32-C6</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 5: Jarvis 主动式桌面智能体中枢 (1+2+3+4) ==================== -->
+  <section class="tab-panel" id="tab-proactive">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <!-- Card 1: AIDA64 PC Hardware Telemetry & Sub-Screen Push -->
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">📊 AIDA64 电脑性能副屏实时遥测</h2>
+            <div class="card-sub">每秒自动采集本机 CPU / RTX 显卡 / 内存 / 网速并直推至 10.1 寸 ESP32-P4 电竞副屏</div>
+          </div>
+          <button class="btn-primary" onclick="callBoardMcp('self.screen.open_pc_dashboard',{enable:true})">🖥️ 切到 10.1 寸副屏</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0">
+          <div class="kv-box" style="text-align:center;padding:12px">
+            <div style="font-size:12px;color:var(--ink3)">CPU 负载</div>
+            <div id="proCpuVal" style="font-size:26px;font-weight:800;color:#0284c7">--%</div>
+          </div>
+          <div class="kv-box" style="text-align:center;padding:12px">
+            <div style="font-size:12px;color:var(--ink3)" id="proGpuName">RTX 显卡</div>
+            <div id="proGpuVal" style="font-size:26px;font-weight:800;color:#ec3b83">--%</div>
+            <div id="proGpuSub" style="font-size:11px;color:var(--ink3)">--°C · --/--GB</div>
+          </div>
+          <div class="kv-box" style="text-align:center;padding:12px">
+            <div style="font-size:12px;color:var(--ink3)">系统内存</div>
+            <div id="proRamVal" style="font-size:26px;font-weight:800;color:#7c3aed">--%</div>
+            <div id="proRamSub" style="font-size:11px;color:var(--ink3)">-- / -- GB</div>
+          </div>
+        </div>
+        <div class="kv-box">
+          <div class="kv"><span class="k">实时网速</span><span class="v" id="proNetVal">↓ -- KB/s  |  ↑ -- KB/s</span></div>
+          <div class="kv"><span class="k">当前前台窗口</span><span class="v" id="proAppVal">--</span></div>
+          <div class="kv"><span class="k">推送到 P4 副屏</span><span class="v" id="proPushVal">等待开发板上线</span></div>
+        </div>
+        <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:13px">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="checkbox" id="proAutoPush" checked onchange="saveProSettings()"> 自动每秒推送性能到 10.1 寸屏
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="checkbox" id="proAutoLock" onchange="saveProSettings()"> 离开座位 60 秒自动锁 Windows 电脑屏
+          </label>
+        </div>
+      </div>
+
+      <!-- Card 2: Stream Deck 4-Device Scene Macros & Confirm Inbox -->
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">🎛️ 一键四端场景流台（电脑 + 平板 + 小P + 音乐）</h2>
+            <div class="card-sub">点击下方任意场景卡片，四台设备瞬间协同联动</div>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0">
+          <button class="btn btn-purple" style="padding:14px;text-align:left;line-height:1.45" onclick="runProScene('work')">
+            <b>💻 一键工作 / 科研模式</b><br><span style="font-size:11px;opacity:.85">开IDE + 25分番茄钟 + 轻音乐</span>
+          </button>
+          <button class="btn btn-primary" style="padding:14px;text-align:left;line-height:1.45" onclick="runProScene('relax')">
+            <b>🎬 一键摸鱼刷剧模式</b><br><span style="font-size:11px;opacity:.85">华为平板开B站 + 电脑静音 + 氛围屏保</span>
+          </button>
+          <button class="btn btn-soft" style="padding:14px;text-align:left;line-height:1.45" onclick="runProScene('goodnight')">
+            <b>🌙 一键晚安助眠模式</b><br><span style="font-size:11px;opacity:.85">电脑息屏 + 平板锁屏 + 15分助眠音乐</span>
+          </button>
+          <button class="btn btn-mint" style="padding:14px;text-align:left;line-height:1.45" onclick="runProScene('care_msg')">
+            <b>💬 一键关心宝宝（先审后发）</b><br><span style="font-size:11px;opacity:.85">查郑州天气拟文案 + 弹窗确认再发微信</span>
+          </button>
+        </div>
+        <div id="proConfirmBox" style="display:none;padding:12px;border-radius:14px;background:#fff0f6;border:1.5px solid #f472b6;margin-top:6px"></div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button class="btn btn-soft" style="flex:1" onclick="callBoardMcp('self.proactive.set_presence_guard',{enable:true})">👁️ 开启视觉存在感知守护</button>
+          <button class="btn btn-soft" style="flex:1" onclick="callBoardMcp('self.proactive.set_presence_guard',{pomodoro_min:25})">🍅 启动大屏 25分番茄钟</button>
+        </div>
+      </div>
+
+      <!-- Card 3: SQLite Long-Term Personal Memory -->
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">🧠 跨端长期记忆大脑（SQLite 持久化）</h2>
+            <div class="card-sub">每次对话自动注入（聊天里说「记住...」也会自动写入），越用越懂你</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;margin:8px 0">
+          <input id="memCat" value="习惯" style="width:82px;padding:8px;border:1px solid var(--line);border-radius:10px;font-size:13px">
+          <input id="memFact" placeholder="输入想让小P永远记住的事，如：周五上午9点有雨课堂..." style="flex:1;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-size:13px">
+          <button class="btn btn-primary" onclick="addProMemory()">➕ 记住</button>
+        </div>
+        <div id="proMemList" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto"></div>
+      </div>
+
+      <!-- Card 4: Proactive Background Watchers & Event Log -->
+      <div class="card">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">🛰️ 后台主动哨兵盯梢器 & 事件日志</h2>
+            <div class="card-sub">GPU 训练完工 / 进程结束 / 定时提醒一触发，立即在 10.1 寸大屏弹窗 + 响铃叫你</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">
+          <select id="watchKind" style="padding:8px;border:1px solid var(--line);border-radius:10px;font-size:13px">
+            <option value="timer">⏰ 定时提醒(分钟)</option>
+            <option value="gpu_idle">🔥 GPU训练完工哨兵</option>
+            <option value="process">⚙️ 进程结束哨兵</option>
+          </select>
+          <input id="watchName" placeholder="任务名，如：喝水 / 4090训练" style="flex:1;min-width:130px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px">
+          <input id="watchVal" placeholder="分钟数或进程名(如 python.exe)" value="20" style="width:140px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px">
+          <button class="btn btn-purple" onclick="addProWatcher()">➕ 挂载哨兵</button>
+        </div>
+        <div id="proWatchList" style="display:flex;flex-direction:column;gap:6px;max-height:115px;overflow:auto;margin-bottom:8px"></div>
+        <div id="proEventLog" style="font-size:12px;color:var(--ink2);background:#f8f9fd;border:1px solid var(--line);border-radius:12px;padding:8px 10px;max-height:105px;overflow:auto;line-height:1.5"></div>
+      </div>
+    </div>
   </section>
 </div>
 
@@ -850,6 +1056,7 @@ function renderMusic(m){
   if(!m) return;
   curMusic = m;
   const box = document.getElementById('musicNowBox');
+  if(!box) return;
   box.className = 'music-hero' + ((m.playing && !m.paused) ? ' playing' : '');
   document.getElementById('musicTitle').textContent = m.now_title
     ? ((m.playing && !m.paused ? '▶ 正在播放：' : (m.paused ? '⏸ 已暂停：' : '♪ 最近播放：')) + m.now_title)
@@ -972,7 +1179,15 @@ async function pollBoard(){
     }else{
       const ip = b.wifi_ip || b.eth_ip || '';
       p.textContent = 'ESP32-P4 在线 ' + ip; p.className = 'pill ok';
-      document.getElementById('boardInfo').textContent = `${b.time} | PSRAM ${b.psram_mb.toFixed(1)}MB | 已拍 ${b.cam_photos} 张`;
+      const tempTxt = (b.chip_temp_c && b.chip_temp_c > 5) ? ` | ${b.chip_temp_c.toFixed(0)}°C` : '';
+      const fpsTxt  = (b.ui_fps && b.ui_fps > 0) ? ` | ${b.ui_fps}fps` : '';
+      const c6Txt   = b.c6_fw_ver ? ` | C6 ${b.c6_fw_ver}` : '';
+      const srTxt   = b.sr_aec ? ' | ESP-SR AEC+NS' : '';
+      document.getElementById('boardInfo').textContent = `${b.time} | PSRAM ${b.psram_mb.toFixed(1)}MB${tempTxt}${fpsTxt}${c6Txt}${srTxt} | 已拍 ${b.cam_photos} 张`;
+      const c6El = document.getElementById('c6FwBadge');
+      if(c6El) c6El.textContent = (b.c6_fw_ver || 'SDIO 在线') + (b.c6_link_up === false ? ' (重连中)' : ' · 40MHz SDIO 正常');
+      const srEl = document.getElementById('srWakeStatus');
+      if(srEl) srEl.textContent = b.sr_wn ? `✅ 0ms 已激活【${b.sr_wake_label || '你好小智'}】 · 唤醒 ${b.sr_wake_count||0} 次` : (b.sr_note || '等待烧录 srmodels.bin');
       if(tag){ tag.textContent = '在线 ' + ip; tag.style.background = '#edfbf2'; tag.style.color = '#14804a'; tag.style.borderColor = '#bbf0d2'; }
       if(memEl) memEl.textContent = b.psram_mb.toFixed(1);
       if(phEl) phEl.textContent = `在线 · 已拍 ${b.cam_photos} 张`;
@@ -1238,8 +1453,242 @@ async function toggleHF(){
 async function boardMode(m){ await fetch('/api/gw/board_ctrl',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:m})}); toast('已切换大屏表情'); }
 function refreshPhoto(){ const img=document.getElementById('boardImg'); img.dataset.live='1'; img.src='/api/gw/board_snapshot.jpg?t='+Date.now(); }
 
-pollState(true); pollBoard();
+const MCP_SMART_DEFAULTS = {
+  'self.screen.set_brightness': {brightness: 80},
+  'self.screen.set_expression': {mode: 'vision'},
+  'self.audio_speaker.set_volume': {volume: 75},
+  'self.audio_speaker.play_tone': {tone: 'chime'},
+  'self.camera.take_photo': {play_sfx: true},
+  'self.vision.set_face_ai': {enable: true, recognize: true},
+  'self.ai.set_engine': {engine: 'xiaop', target: 'auto'},
+  'self.rf_radar.scan': {mode: 'wifi'},
+  'self.audio.set_wakeword': {word: 'nihaoxiaozhi'},
+  'self.network.start_dpp_qr': {enable: true}
+};
+
+async function setOfflineWakeWord(word){
+  await callBoardMcp('self.audio.set_wakeword', {word});
+}
+
+async function triggerBoardDpp(enable){
+  await callBoardMcp('self.network.start_dpp_qr', {enable});
+}
+
+async function uploadC6Ota(){
+  const inp = document.getElementById('c6OtaFile');
+  const note = document.getElementById('c6OtaNote');
+  const bar = document.getElementById('c6OtaBar');
+  const btn = document.getElementById('c6OtaBtn');
+  if(!inp || !inp.files || !inp.files[0]){
+    toast('请先选择 ESP32-C6 固件 (.bin) 文件！');
+    return;
+  }
+  const file = inp.files[0];
+  if(file.size < 65536 || file.size > 3*1024*1024){
+    toast('固件体积异常（ESP32-C6 固件应为 64KB~3MB）');
+    return;
+  }
+  if(btn) btn.disabled = true;
+  if(bar) bar.style.width = '25%';
+  if(note) note.textContent = `⏳ 正在上传 ${(file.size/1024).toFixed(0)} KB 到 ESP32-P4 并经 SDIO 写入 ESP32-C6...`;
+  toast('🚀 开始经 SDIO 升级 ESP32-C6，请勿断电...');
+  try{
+    const buf = await file.arrayBuffer();
+    const r = await fetch('/api/gw/c6/ota', {
+      method:'POST',
+      headers:{'Content-Type':'application/octet-stream'},
+      body: buf
+    });
+    const d = await r.json();
+    if(d.ok){
+      if(bar) bar.style.width = '100%';
+      if(note) note.textContent = '✅ ' + (d.note || 'ESP32-C6 OTA 升级完成，正在重启生效！');
+      toast('✅ ESP32-C6 在线升级成功！');
+    } else {
+      if(bar) bar.style.width = '0%';
+      if(note) note.textContent = '❌ ' + (d.error || '升级失败，请确认开发板在线');
+      toast('❌ C6 OTA 失败');
+    }
+  }catch(e){
+    if(bar) bar.style.width = '0%';
+    if(note) note.textContent = '❌ 传输异常: ' + e;
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function loadMcpTools(){
+  try{
+    const r = await fetch('/api/gw/mcp/tools');
+    const d = await r.json();
+    const box = document.getElementById('mcpToolList');
+    if(!box) return;
+    const tools = d.tools || [];
+    box.innerHTML = tools.map(t =>
+      `<span class="soft-btn" style="font-size:12px;padding:6px 10px" title="${(t.description||'').replace(/"/g,'&quot;')}" onclick="callBoardMcp('${t.name}', MCP_SMART_DEFAULTS['${t.name}']||{})">🔌 ${t.name}</span>`
+    ).join('') + `<div style="width:100%;font-size:11px;color:var(--ink3);margin-top:4px">${d.online ? '🟢 已直连 ESP32-P4 实时 MCP 注册表' : '⚪ 离线预览模式（插上开发板自动直连）'} · 共 ${tools.length} 项标准 MCP 工具</div>`;
+  }catch(e){}
+}
+
+async function callBoardMcp(name, args){
+  const box = document.getElementById('mcpOutBox');
+  if(box) box.textContent = `⏳ 正在通过 Xiaozhi MCP 调用 ${name}...`;
+  toast(`🔌 MCP 调用: ${name}`);
+  try{
+    const r = await fetch('/api/gw/mcp/call', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({name, arguments: args || {}})
+    });
+    const d = await r.json();
+    if(box) box.textContent = d.ok ? (`✅ [${name}]\n` + (d.text || JSON.stringify(d.rpc))) : (`⚠️ [${name}] ` + (d.error || '开发板未在线'));
+    toast(d.ok ? `✅ ${name} 执行成功` : '⚠️ 开发板当前未在线');
+  }catch(e){
+    if(box) box.textContent = '❌ 请求异常: ' + e;
+  }
+}
+
+pollState(true); pollBoard(); loadMcpTools(); pollProactive();
 setInterval(()=>pollState(false), 2000);
+setInterval(()=>{ if(document.getElementById('tab-proactive')?.classList.contains('active')) pollProactive(); }, 2000);
+
+async function pollProactive(){
+  try{
+    const r = await fetch('/api/gw/proactive/state');
+    const d = await r.json();
+    if(!d.ok) return;
+    const t = d.telemetry || {};
+    const el = id => document.getElementById(id);
+    if(el('proCpuVal')) el('proCpuVal').textContent = (t.cpu_pct ?? 0) + '%';
+    if(el('proGpuName')) el('proGpuName').textContent = t.gpu_name || 'GPU';
+    if(el('proGpuVal')) el('proGpuVal').textContent = (t.gpu_pct ?? 0) + '%';
+    if(el('proGpuSub')) el('proGpuSub').textContent = `${t.gpu_temp_c||0}°C · ${((t.gpu_vram_used_mb||0)/1024).toFixed(1)}/${((t.gpu_vram_total_mb||0)/1024).toFixed(1)}GB`;
+    if(el('proRamVal')) el('proRamVal').textContent = (t.ram_pct ?? 0) + '%';
+    if(el('proRamSub')) el('proRamSub').textContent = `${t.ram_used_gb||0} / ${t.ram_total_gb||0} GB`;
+    if(el('proNetVal')) el('proNetVal').textContent = `↓ ${t.net_down_kbps||0} KB/s  |  ↑ ${t.net_up_kbps||0} KB/s`;
+    if(el('proAppVal')) el('proAppVal').textContent = t.active_app || '--';
+    if(el('proPushVal')) el('proPushVal').textContent = t.board_push_ok ? '🟢 已实时直推至 10.1 寸 AIDA64 副屏' : '⚪ 待开发板上线自动推送';
+    if(d.settings){
+      if(el('proAutoPush')) el('proAutoPush').checked = !!d.settings.telemetry_push_enabled;
+      if(el('proAutoLock')) el('proAutoLock').checked = !!d.settings.auto_lock_on_leave;
+    }
+    const cbox = el('proConfirmBox');
+    const confs = d.pending_confirms || [];
+    if(cbox){
+      if(confs.length){
+        cbox.style.display = 'block';
+        cbox.innerHTML = confs.map(c => `<div style="margin-bottom:6px"><b>💌 待确认发送微信给「${esc(c.contact)}」</b> (${esc(c.created_at)})<div style="font-size:13px;margin:4px 0;color:#1b1f2e">${esc(c.message)}</div><button class="btn btn-mint" onclick="confirmProAction('${c.id}',true)">✅ 确认立即发送</button> <button class="btn btn-soft" onclick="confirmProAction('${c.id}',false)">❌ 取消</button></div>`).join('');
+      } else {
+        cbox.style.display = 'none';
+      }
+    }
+    if(el('proMemList')){
+      el('proMemList').innerHTML = (d.memories||[]).map(m => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;background:#f8f9fd;border:1px solid var(--line);font-size:13px"><span><b style="color:var(--purple)">[${esc(m.category)}]</b> ${esc(m.fact)}</span><button class="btn btn-soft" style="padding:3px 8px;font-size:11px" onclick="delProMemory(${m.id})">删除</button></div>`).join('') || '<div style="font-size:12px;color:var(--ink3)">暂无记忆</div>';
+    }
+    if(el('proWatchList')){
+      el('proWatchList').innerHTML = (d.watchers||[]).map(w => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;background:${w.status==='done'?'#edfbf2':'#f8f9fd'};border:1px solid var(--line);font-size:12px"><span>${w.status==='done'?'✅':'🛰️'} <b>${esc(w.name)}</b> [${esc(w.kind)}] ${esc(w.target)}</span><button class="btn btn-soft" style="padding:2px 8px;font-size:11px" onclick="delProWatcher(${w.id})">移除</button></div>`).join('') || '<div style="font-size:12px;color:var(--ink3)">当前无后台哨兵，可在上方挂载定时提醒或 GPU 训练完工监测</div>';
+    }
+    if(el('proEventLog')){
+      el('proEventLog').innerHTML = (d.events||[]).map(ev => `<div><b>[${esc(ev.created_at)}]</b> ${esc(ev.detail)}</div>`).join('') || '暂无主动事件日志';
+    }
+  }catch(e){}
+}
+
+async function runProScene(id){
+  toast('🚀 正在执行四端联动场景: ' + id);
+  const r = await fetch('/api/gw/scene', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({scene:id})});
+  const d = await r.json();
+  toast(d.ok ? ('✅ ' + (d.summary||'执行完成')) : ('❌ ' + (d.error||'执行失败')));
+  pollProactive();
+}
+async function confirmProAction(cid, ok){
+  const r = await fetch('/api/gw/proactive/confirm', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({confirm_id:cid, approved:ok})});
+  const d = await r.json();
+  toast(d.summary || (ok ? '已发送' : '已取消'));
+  pollProactive();
+}
+async function addProMemory(){
+  const fact = document.getElementById('memFact').value.trim();
+  const category = document.getElementById('memCat').value.trim() || '习惯';
+  if(!fact) return;
+  await fetch('/api/gw/proactive/memory', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'add', category, fact})});
+  document.getElementById('memFact').value = '';
+  toast('🧠 已写入长期记忆库');
+  pollProactive();
+}
+async function delProMemory(id){
+  await fetch('/api/gw/proactive/memory', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'delete', id})});
+  pollProactive();
+}
+async function addProWatcher(){
+  const kind = document.getElementById('watchKind').value;
+  const name = document.getElementById('watchName').value.trim() || (kind==='gpu_idle' ? 'GPU训练监测' : '定时提醒');
+  const val  = document.getElementById('watchVal').value.trim();
+  const payload = {action:'add', kind, name, target: kind==='process' ? val : '', delay_min: kind==='timer' ? (parseFloat(val)||10) : 0};
+  await fetch('/api/gw/proactive/watcher', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+  document.getElementById('watchName').value = '';
+  toast('🛰️ 后台主动哨兵已上线');
+  pollProactive();
+}
+async function delProWatcher(id){
+  await fetch('/api/gw/proactive/watcher', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'delete', id})});
+  pollProactive();
+}
+async function saveProSettings(){
+  await fetch('/api/gw/proactive/settings', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      telemetry_push_enabled: document.getElementById('proAutoPush').checked,
+      auto_lock_on_leave: document.getElementById('proAutoLock').checked,
+    })
+  });
+  toast('✅ 主动中枢设置已更新');
+}
+
+function refreshVisionMirror(){
+  const img = document.getElementById('visionMirrorImg');
+  const ph  = document.getElementById('visionMirrorPh');
+  if(!img) return;
+  img.onload = ()=>{ img.style.display='block'; if(ph) ph.style.display='none'; };
+  img.onerror = ()=>{ img.style.display='none'; if(ph) ph.style.display='block'; };
+  img.src = '/api/gw/screen.jpg?t=' + Date.now();
+}
+async function clickMirrorScreen(ev){
+  const img = ev.currentTarget;
+  const r = img.getBoundingClientRect();
+  const x = Math.round(((ev.clientX - r.left) / r.width) * 1280);
+  const y = Math.round(((ev.clientY - r.top) / r.height) * 800);
+  toast(`👆 远程点击 10.1 寸大屏 (${x}, ${y})`);
+  await fetch('/api/gw/touch', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({x, y, pressed:true})});
+  setTimeout(()=>fetch('/api/gw/touch', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({x, y, pressed:false})}), 90);
+  setTimeout(refreshVisionMirror, 350);
+}
+function refreshCamSnap(){
+  const img = document.getElementById('visionCamImg');
+  const ph  = document.getElementById('visionCamPh');
+  if(!img) return;
+  img.onload = ()=>{ img.style.display='block'; if(ph) ph.style.display='none'; };
+  img.onerror = ()=>{ img.style.display='none'; if(ph) ph.style.display='block'; };
+  img.src = '/api/gw/board_snapshot.jpg?t=' + Date.now();
+}
+function toggleMjpegStream(){
+  const img = document.getElementById('visionCamImg');
+  const ph  = document.getElementById('visionCamPh');
+  const bip = (document.getElementById('cBoardIp')?.value || '172.20.10.2').trim();
+  if(!img) return;
+  if(img.dataset.streaming === '1'){
+    img.dataset.streaming = '0';
+    img.src = '';
+    img.style.display = 'none';
+    if(ph) ph.style.display = 'block';
+    toast('⏹ 已断开 MJPEG 视频流');
+  } else {
+    img.dataset.streaming = '1';
+    img.onload = ()=>{ img.style.display='block'; if(ph) ph.style.display='none'; };
+    img.onerror = ()=>{ img.dataset.streaming='0'; img.style.display='none'; if(ph) ph.style.display='block'; toast('⚠️ 开发板当前未在线'); };
+    img.src = `http://${bip}:81/stream?t=` + Date.now();
+    toast(`📹 正在连接硬件 MJPEG 视频流 (${bip}:81/stream)...`);
+  }
+}
 (async function refreshBoardLoop(){
   await new Promise(resolve => setTimeout(resolve, window.musicPlayer?.active ? 650 : 3000));
   try { await pollBoard(); } finally { refreshBoardLoop(); }

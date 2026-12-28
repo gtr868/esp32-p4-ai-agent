@@ -110,6 +110,11 @@ class TestDemoBoardAndMCPServer(unittest.TestCase):
         tree = ET.parse(svg_path)
         self.assertTrue(tree.getroot().tag.endswith("svg"))
 
+    def test_proactive_os_module_imports_cross_platform(self):
+        import proactive_os
+
+        self.assertTrue(hasattr(proactive_os, "get_proactive_os"))
+
 
 if __name__ == "__main__":
     unittest.main()

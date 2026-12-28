@@ -15,6 +15,20 @@
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
 #include "es8311_codec.h"
+#include "esp_ns.h"
+#include "esp_vad.h"
+#include "esp_agc.h"
+#include "esp_aec.h"
+#include "esp_aec_models.h"
+#include "offline_sr.h"
+
+/* Bind slim ESP32-P4 PIE SIMD SR_AEC s16 engine (zero multi-MB neural AECNet bloat) */
+extern const esp_aec_iface_t esp_aec_sr_s16;
+const esp_aec_iface_t *esp_aec_handle_from_mode(aec_mode_t mode)
+{
+    (void)mode;
+    return &esp_aec_sr_s16;
+}
 
 static const char *TAG = "AUDIO_ENG";
 
@@ -57,6 +71,14 @@ static volatile int s_pending_vol = -1;
 static volatile int s_pending_gain = -1;
 
 static esp_codec_dev_handle_t s_codec = NULL;
+static ns_handle_t s_sr_ns = NULL;
+static vad_handle_t s_sr_vad = NULL;
+static void *s_sr_agc = NULL;
+static aec_handle_t *s_sr_aec = NULL;
+static int s_sr_aec_chunk = 0;
+static int16_t *s_aec_mic_buf = NULL;
+static int16_t *s_aec_ref_buf = NULL;
+static int16_t *s_aec_out_buf = NULL;
 static int16_t *s_rec_buf = NULL;
 static uint32_t s_rec_samples = 0;
 static int16_t *s_echo_ring = NULL;
@@ -79,6 +101,71 @@ static void lock_st(void)
 static void unlock_st(void)
 {
     if (s_lock) xSemaphoreGive(s_lock);
+}
+
+static void init_esp_sr_afe_dsp(void)
+{
+    /* 1. ESP-SR WebRTC Noise Suppression (20ms = 320 samples @ 16kHz) */
+    s_sr_ns = ns_create(20);
+    /* 2. ESP-SR WebRTC Acoustic Voice Activity Detector (rejects fan/taps/hum) */
+    s_sr_vad = vad_create(VAD_MODE_2);
+    /* 3. ESP-SR Digital Automatic Gain Control + Anti-Clipping Limiter */
+    s_sr_agc = esp_agc_open(AGC_MODE_2, AUDIO_SAMPLE_RATE);
+    if (s_sr_agc) {
+        set_agc_config(s_sr_agc, 12, 1, -3);
+    }
+    /* 4. ESP-SR Full-Duplex Acoustic Echo Cancellation + NLP (allocated in 32MB PSRAM!) */
+    aec_config_t aec_cfg = {
+        .mic_num = 1,
+        .ref_num = 1,
+        .out_num = 1,
+        .filter_length = 4,
+        .sample_rate = AUDIO_SAMPLE_RATE,
+        .caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+        .mode = AEC_MODE_FD_LOW_COST,
+        .nlp_level = AEC_NLP_LEVEL_AGGR,
+    };
+    s_sr_aec = aec_create_from_config(&aec_cfg);
+    if (s_sr_aec) {
+        s_sr_aec_chunk = aec_get_chunksize(s_sr_aec);
+        if (s_sr_aec_chunk > 0 && s_sr_aec_chunk <= 1024) {
+            s_aec_mic_buf = heap_caps_aligned_calloc(16, s_sr_aec_chunk, sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            s_aec_ref_buf = heap_caps_aligned_calloc(16, s_sr_aec_chunk, sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            s_aec_out_buf = heap_caps_aligned_calloc(16, s_sr_aec_chunk, sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (!s_aec_mic_buf || !s_aec_ref_buf || !s_aec_out_buf) {
+                aec_destroy(s_sr_aec);
+                s_sr_aec = NULL;
+                s_sr_aec_chunk = 0;
+            }
+        }
+    }
+
+    lock_st();
+    s_st.sr_ns_ready  = (s_sr_ns != NULL);
+    s_st.sr_vad_ready = (s_sr_vad != NULL);
+    s_st.sr_agc_ready = (s_sr_agc != NULL);
+    s_st.sr_aec_ready = (s_sr_aec != NULL);
+    unlock_st();
+
+    ESP_LOGI(TAG, "ESP-SR Audio Front-End Ready: NS=%d VAD=%d AGC=%d AEC=%d (chunk=%d)",
+             s_sr_ns != NULL, s_sr_vad != NULL, s_sr_agc != NULL, s_sr_aec != NULL, s_sr_aec_chunk);
+}
+
+static void dsp_clean_mic_frame(const int16_t *in_320, int16_t *out_320)
+{
+    int16_t tmp[FRAME_SAMPLES];
+    const int16_t *src = in_320;
+    if (s_sr_ns) {
+        ns_process(s_sr_ns, (int16_t *)src, tmp);
+        src = tmp;
+    }
+    if (s_sr_agc) {
+        /* AGC operates on 10ms (160 samples @ 16kHz) chunks */
+        esp_agc_process(s_sr_agc, (short *)src, (short *)out_320, 160, AUDIO_SAMPLE_RATE);
+        esp_agc_process(s_sr_agc, (short *)(src + 160), (short *)(out_320 + 160), 160, AUDIO_SAMPLE_RATE);
+    } else if (src != out_320) {
+        memcpy(out_320, src, FRAME_SAMPLES * sizeof(int16_t));
+    }
 }
 
 static uint8_t compute_level_0_100(const int16_t *pcm, size_t count)
@@ -396,6 +483,7 @@ static void play_tts_clip_impl(void)
     static int16_t barge_mic[FRAME_SAMPLES];
     uint32_t offset = 0;
     int barge_hits = 0;
+    int aec_fill = 0;
     s_barge_in_flag = false;
     while (offset < total && s_pending_cmd == ACMD_NONE) {
         if (s_pending_vol >= 0) {
@@ -417,24 +505,56 @@ static void play_tts_clip_impl(void)
         push_visualizer_bar(spk_lvl, spk_lvl > 18);
         offset += chunk;
 
-        /* Full-duplex Voice Barge-In: monitor live MEMS mic while speaking.
-         * After initial 300ms PA settle, if user voice clearly exceeds speaker echo
-         * for 3 consecutive 20ms frames (60ms), immediately mute and yield to user! */
-        if (esp_codec_dev_read(s_codec, barge_mic, sizeof(barge_mic)) == ESP_OK &&
-            offset >= (AUDIO_SAMPLE_RATE * 3U) / 10U) {
-            uint8_t mic_lvl = compute_level_0_100(barge_mic, FRAME_SAMPLES);
-            bool louder_than_echo = (mic_lvl >= 54 && mic_lvl > ((spk_lvl * 3U) / 4U + 14U));
-            bool gap_interrupt    = (spk_lvl < 15 && mic_lvl >= 34);
-            if (louder_than_echo || gap_interrupt) {
-                barge_hits++;
-                if (barge_hits >= 3) {
-                    ESP_LOGI(TAG, "Voice BARGE-IN detected! (mic=%u%% spk=%u%%) -> stopping TTS immediately",
-                             (unsigned)mic_lvl, (unsigned)spk_lvl);
-                    s_barge_in_flag = true;
-                    break;
+        /* Full-duplex Voice Barge-In powered by ESP-SR AEC (Acoustic Echo Cancellation) + WebRTC VAD!
+         * Feeds speaker reference (out_frame) + live MEMS mic (barge_mic) into ESP-SR AEC to subtract
+         * speaker echo cleanly, enabling whisper-quiet interruption while talking! */
+        if (esp_codec_dev_read(s_codec, barge_mic, sizeof(barge_mic)) == ESP_OK) {
+            bool triggered_this_frame = false;
+            if (s_sr_aec && s_sr_aec_chunk > 0 && s_aec_mic_buf && s_aec_ref_buf && s_aec_out_buf) {
+                int pos = 0;
+                while (pos < FRAME_SAMPLES) {
+                    int take = s_sr_aec_chunk - aec_fill;
+                    if (take > FRAME_SAMPLES - pos) take = FRAME_SAMPLES - pos;
+                    memcpy(s_aec_mic_buf + aec_fill, barge_mic + pos, (size_t)take * sizeof(int16_t));
+                    memcpy(s_aec_ref_buf + aec_fill, out_frame + pos, (size_t)take * sizeof(int16_t));
+                    aec_fill += take;
+                    pos += take;
+                    if (aec_fill >= s_sr_aec_chunk) {
+                        aec_process(s_sr_aec, s_aec_mic_buf, s_aec_ref_buf, s_aec_out_buf);
+                        aec_fill = 0;
+                        if (offset >= (AUDIO_SAMPLE_RATE * 3U) / 10U) {
+                            uint8_t near_lvl = compute_level_0_100(s_aec_out_buf, (size_t)s_sr_aec_chunk);
+                            bool vad_hit = true;
+                            if (s_sr_vad && s_sr_aec_chunk >= 320) {
+                                vad_hit = (vad_process(s_sr_vad, s_aec_out_buf, AUDIO_SAMPLE_RATE, 20) == VAD_SPEECH);
+                            } else if (s_sr_vad && s_sr_aec_chunk >= 160) {
+                                vad_hit = (vad_process(s_sr_vad, s_aec_out_buf, AUDIO_SAMPLE_RATE, 10) == VAD_SPEECH);
+                            }
+                            if ((vad_hit && near_lvl >= 32) || near_lvl >= 54) {
+                                triggered_this_frame = true;
+                            }
+                        }
+                    }
                 }
-            } else {
-                barge_hits = 0;
+            } else if (offset >= (AUDIO_SAMPLE_RATE * 3U) / 10U) {
+                uint8_t mic_lvl = compute_level_0_100(barge_mic, FRAME_SAMPLES);
+                bool louder_than_echo = (mic_lvl >= 54 && mic_lvl > ((spk_lvl * 3U) / 4U + 14U));
+                bool gap_interrupt    = (spk_lvl < 15 && mic_lvl >= 34);
+                triggered_this_frame = (louder_than_echo || gap_interrupt);
+            }
+
+            if (offset >= (AUDIO_SAMPLE_RATE * 3U) / 10U) {
+                if (triggered_this_frame) {
+                    barge_hits++;
+                    if (barge_hits >= 3) {
+                        ESP_LOGI(TAG, "ESP-SR AEC Voice BARGE-IN detected! (spk=%u%%) -> stopping TTS immediately",
+                                 (unsigned)spk_lvl);
+                        s_barge_in_flag = true;
+                        break;
+                    }
+                } else {
+                    barge_hits = 0;
+                }
             }
         }
     }
@@ -650,10 +770,16 @@ static void audio_worker_task(void *arg)
         return;
     }
 
+    /* Initialize ESP-SR Audio Front-End (NS + VAD + AGC + AEC) & Offline WakeNet9 + MultiNet7 */
+    init_esp_sr_afe_dsp();
+    offline_sr_init();
+
     lock_st();
     s_st.ready = true;
     s_st.mode = AUDIO_MODE_MONITOR;
-    snprintf(s_st.note, sizeof(s_st.note), "ES8311 已就绪（麦克风监听中）");
+    snprintf(s_st.note, sizeof(s_st.note),
+             s_st.sr_aec_ready ? "ES8311 + ESP-SR (降噪/回声消除/VAD) 就绪"
+                               : "ES8311 已就绪（麦克风监听中）");
     unlock_st();
 
     /* Soft startup chime so user immediately hears the 8-ohm speaker come online! */
@@ -661,6 +787,7 @@ static void audio_worker_task(void *arg)
     play_jarvis_chime_impl();
 
     int16_t rx_frame[FRAME_SAMPLES];
+    int16_t clean_frame[FRAME_SAMPLES];
     int16_t tx_frame[FRAME_SAMPLES];
     int16_t silence[FRAME_SAMPLES] = {0};
     uint32_t echo_pos = 0;
@@ -778,10 +905,12 @@ static void audio_worker_task(void *arg)
             ESP_LOGI(TAG, "Echo mode -> %s", was_echo ? "OFF" : "ON (0.35s delay)");
         }
 
-        /* 3. Read 20ms live microphone frame from ES8311 ADC */
+        /* 3. Read 20ms live microphone frame from ES8311 ADC -> ESP-SR NS + AGC + WebRTC VAD */
         if (esp_codec_dev_read(s_codec, rx_frame, sizeof(rx_frame)) == ESP_OK) {
-            uint8_t lvl = compute_level_0_100(rx_frame, FRAME_SAMPLES);
-            if (lvl >= 28) {
+            dsp_clean_mic_frame(rx_frame, clean_frame);
+            uint8_t lvl = compute_level_0_100(clean_frame, FRAME_SAMPLES);
+            bool sr_speech = s_sr_vad ? (vad_process(s_sr_vad, clean_frame, AUDIO_SAMPLE_RATE, 20) == VAD_SPEECH) : true;
+            if ((sr_speech && lvl >= 20) || lvl >= 40) {
                 vad_hold = 12; /* ~240ms voice hangover */
             } else if (vad_hold > 0) {
                 vad_hold--;
@@ -793,11 +922,14 @@ static void audio_worker_task(void *arg)
             audio_mode_t cur_mode = s_st.mode;
             unlock_st();
 
+            /* Feed cleaned NS+AGC audio into 0ms offline WakeNet9 + MultiNet7 engine! */
+            offline_sr_feed_pcm(clean_frame, cur_mode == AUDIO_MODE_MONITOR || cur_mode == AUDIO_MODE_RECORDING);
+
             if (cur_mode == AUDIO_MODE_RECORDING) {
                 uint32_t room = MAX_REC_SAMPLES - s_rec_samples;
                 uint32_t copy = (room > FRAME_SAMPLES) ? FRAME_SAMPLES : room;
                 if (copy > 0) {
-                    memcpy(&s_rec_buf[s_rec_samples], rx_frame, copy * sizeof(int16_t));
+                    memcpy(&s_rec_buf[s_rec_samples], clean_frame, copy * sizeof(int16_t));
                     s_rec_samples += copy;
                     lock_st();
                     s_st.rec_ms = (s_rec_samples * 1000U) / AUDIO_SAMPLE_RATE;
@@ -843,9 +975,9 @@ esp_err_t audio_engine_start(void)
     snprintf(s_st.note, sizeof(s_st.note), "正在初始化 ES8311...");
     unlock_st();
 
-    BaseType_t ok = xTaskCreatePinnedToCoreWithCaps(audio_worker_task, "audio_eng", 6144, NULL, 5, NULL, 0, MALLOC_CAP_SPIRAM);
+    BaseType_t ok = xTaskCreatePinnedToCoreWithCaps(audio_worker_task, "audio_eng", 12288, NULL, 5, NULL, 0, MALLOC_CAP_SPIRAM);
     if (ok != pdPASS) {
-        ok = xTaskCreatePinnedToCore(audio_worker_task, "audio_eng", 6144, NULL, 5, NULL, 0);
+        ok = xTaskCreatePinnedToCore(audio_worker_task, "audio_eng", 8192, NULL, 5, NULL, 0);
     }
     return ok == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }

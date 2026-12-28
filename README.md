@@ -25,12 +25,14 @@
 
 ## Why ESP32-P4 AI Agent?
 
-Most embedded AI demos stop at cloud voice chat. **ESP32-P4 AI Agent (P4-Jarvis)** delivers a complete, reproducible hardware-to-LLM stack with four standout differentiators:
+Most embedded AI demos stop at cloud voice chat. **ESP32-P4 AI Agent (P4-Jarvis OS)** delivers a complete, reproducible hardware-to-LLM stack with six standout differentiators:
 
-1. **Try It in 30 Seconds — Zero Hardware Required (`--demo`)**: No ESP32-P4 board on your desk yet? Launch `python pc_ai_gateway/server.py --open-ui --demo` to run the built-in **Virtual ESP32-P4 Simulator** (`demo_board.py`) and explore the full Web Console, Screen Mirror, and MCP tools immediately.
-2. **Standard MCP Hardware Server (`mcp_server.py`)**: Connect **Claude Desktop, Cursor, Windsurf, or Antigravity** directly to your physical ESP32-P4 over stdio JSON-RPC 2.0 — letting any LLM see through the OV5647 camera, display messages on the 10.1" touchscreen, and speak through the 8Ω 2W speaker.
-3. **End-to-End Local 7B LoRA (SFT + DPO) Pipeline**: Includes knowledge-distillation scripts, SFT & DPO datasets, LLaMA-Factory configs, training loss curves, and an Ollama `Modelfile` to run `xiaop-7b` offline at **~50 tokens/s** on an 8GB laptop GPU (**\$0 API cost**).
-4. **Cross-Device Autonomous GUI Control + 4G RF Radar**: Visually sees and controls Windows PC apps and Android (ADB) / HarmonyOS (HDC) tablets, plus an optional ESP32-S3 USB Host passive 4G LTE cell scanner dashboard.
+1. **Try It in 30 Seconds — Zero Hardware Required (`--demo`)**: Launch `python pc_ai_gateway/server.py --open-ui --demo` to run the built-in **Virtual ESP32-P4 Simulator** (`demo_board.py`) and explore the Web Console, Screen Mirror, and MCP tools immediately.
+2. **Dual-Layer MCP Architecture (On-Device C + Host Python)**: Features both a native **on-device Xiaozhi-compatible JSON-RPC 2.0 MCP Server** (`main/mcp_server.c`, `/api/mcp`) and a **host stdio MCP Server** (`pc_ai_gateway/mcp_server.py`) so Claude Desktop, Cursor, or Antigravity can control the camera, screen, and speaker directly.
+3. **Tablet-Grade iOS Liquid Glass OS (`ui_tablet_os.c`, `ui_proactive_views.c`, `ui_theme.c`)**: Swipe-up/down 2-page Liquid Glass Control Center, Day/Night themes, StandBy ambient clock, **ESP32-P4 2D PPA acceleration**, **ThorVG + Lottie** vector voice halo, **LVGL 9.6 TinyTTF** vector Chinese fonts, and **Wi-Fi DPP QR** zero-password onboarding.
+4. **Proactive AI OS (`proactive_os.c` + `pc_ai_gateway/proactive_os.py`)**: Real-time **AIDA64 PC hardware telemetry sub-screen** (CPU / RAM / NVIDIA GPU / VRAM / Net pushed at 1–2 Hz), **Visual Presence Guard** (face-recognized welcome briefing + `Win+L` auto-lock when leaving desk), 4-device Stream Deck macros, Pomodoro timer, and SQLite long-term memory.
+5. **On-Device Edge AI Vision & Offline Voice (`face_who.cpp` + `offline_sr.c`)**: Official **ESP-WHO / ESP-DL PIE SIMD** face detection (5-point landmarks) & MobileFaceNet face recognition (`/spiffs/face.db`), plus **ESP-SR WakeNet9 + MultiNet7** 0 ms local wake words and offline Chinese commands.
+6. **End-to-End Local 7B LoRA (SFT + DPO) Pipeline**: Complete knowledge-distillation scripts, SFT/DPO datasets, LLaMA-Factory configs, training loss curves, and Ollama `Modelfile` running `xiaop-7b` offline at **~50 tokens/s** on an 8GB laptop GPU (**\$0 API cost**).
 
 ---
 
@@ -188,9 +190,18 @@ esp32-p4-ai-agent/
 │   ├── HARDWARE_GUIDE.md       # Pinout, Flash layout, flashing & troubleshooting FAQ
 │   ├── flash/                  # ESP Web Tools one-click browser flasher (index.html + manifest.json)
 │   └── images/                 # Layered SVG architecture & live UI/hardware showcase
-├── main/                       # ESP32-P4 firmware sources (C / ESP-IDF / LVGL)
-├── pc_ai_gateway/              # Python AI Agent gateway, MCP hardware server & virtual simulator
+├── main/                       # ESP32-P4 firmware sources (C/C++ / ESP-IDF / LVGL 9.6)
+│   ├── ui_tablet_os.c / ui_proactive_views.c / ui_theme.c / lottie_assets.h
+│   ├── proactive_os.c          # Presence guard, AIDA64 telemetry sub-screen, scenes & Pomodoro
+│   ├── face_who.cpp            # On-device ESP-WHO / ESP-DL PIE SIMD face detection & recognition
+│   ├── offline_sr.c            # On-device ESP-SR WakeNet9 + MultiNet7 offline voice commands
+│   ├── mcp_server.c            # Native on-device Xiaozhi-compatible JSON-RPC 2.0 MCP server
+│   └── ai_brain.c / camera_engine.c / audio_engine.c / net_manager.c / web_portal.c / rf_radar.c
+├── components/                 # Instructions for official Espressif AI components (esp-dl / esp-sr / face)
+├── spiffs_data/                # Drop open-source CJK TTF here as zh.ttf for LVGL TinyTTF
+├── pc_ai_gateway/              # Python AI Agent gateway, Proactive OS, MCP server & simulator
 │   ├── server.py               # Core HTTP/WebSocket gateway (:8765) with --demo support
+│   ├── proactive_os.py         # Win32 CPU/GPU/Net telemetry pusher, SQLite memory, watchers & macros
 │   ├── mcp_server.py           # Standard MCP (Model Context Protocol) hardware server (stdio)
 │   ├── demo_board.py           # Zero-hardware virtual ESP32-P4 board simulator
 │   ├── check_env.py            # One-command environment doctor
@@ -203,12 +214,12 @@ esp32-p4-ai-agent/
 
 ---
 
-## Roadmap (v1.x → v2.0)
+## Roadmap (v1.x → v2.x)
 
 - [x] **v1.0**: Full ESP32-P4 10.1" LVGL hub, OV5647 HW ISP, ES8311 audio, PC Agent Gateway, Qwen2.5-7B LoRA (SFT + DPO), prebuilt merged binary
 - [x] **v1.1**: Standard MCP Hardware Server (`mcp_server.py`), Zero-Hardware `--demo` Simulator (`demo_board.py`), ESP Web Tools Flasher, CI unit tests
-- [ ] **v2.0**: Decouple `main/main.c` into modular ESP-IDF components (`hal_board` → `service_bus` → `ui_apps`) for multi-board & multi-resolution support (7" / 10.1" / 4.3" displays)
-- [ ] **v2.1**: Native on-device MCP WebSocket bridge & OTA firmware updates from the Web Console
+- [x] **v2.0 (Active)**: Tablet-grade iOS Liquid Glass OS (`ui_tablet_os.c`), 2D PPA + ThorVG Lottie + TinyTTF, Proactive AI OS + AIDA64 PC telemetry sub-screen (`proactive_os.c/.py`), on-device ESP-WHO face recognition (`face_who.cpp`), ESP-SR WakeNet9 + MultiNet7 offline voice (`offline_sr.c`), native on-device MCP (`main/mcp_server.c`), and Wi-Fi DPP QR onboarding
+- [ ] **v2.1**: Internal SRAM polish for `v2.0` prebuilt single-file release binary + multi-resolution board profiles (4.3" / 7" / 10.1") + Web Console OTA updates
 
 ---
 

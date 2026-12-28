@@ -2,6 +2,18 @@
 
 All notable changes to **ESP32-P4 AI Agent (P4-Jarvis)** are documented in this file.
 
+## [v2.0.0-dev] - 2026-12-28
+
+### Added
+* **Tablet-Grade iOS Liquid Glass OS (`main/ui_tablet_os.c`, `main/ui_proactive_views.c`, `main/ui_theme.c`, `main/lottie_assets.h`)**:
+  * 2-page iOS Liquid Glass Control Center (swipe up/down), Day Pearl-White ↔ Night Dark-Glass themes, StandBy ambient clock, ESP32-P4 2D PPA acceleration, ThorVG + Lottie voice halo, and LVGL 9.6 TinyTTF vector Chinese font support.
+* **Proactive AI OS (`main/proactive_os.c/.h`, `pc_ai_gateway/proactive_os.py`)**:
+  * Real-time AIDA64 Windows hardware telemetry sub-screen (CPU / RAM / NVIDIA GPU / VRAM / Net at 1–2 Hz), Visual Presence Guard (welcome briefing + `Win+L` auto-lock + stranger alerts), 4-device Stream Deck macros, Pomodoro timer, SQLite long-term memory, and background watchers.
+* **On-Device Edge AI Vision & Offline Voice (`main/face_who.cpp/.h`, `main/offline_sr.c/.h`)**:
+  * ESP-WHO / ESP-DL PIE SIMD face detection (5-point landmarks) & MobileFaceNet recognition (`/spiffs/face.db`), plus ESP-SR WakeNet9 + MultiNet7 offline Chinese commands in the new 5.875 MB `model` partition (`0xA10000`).
+* **Native On-Device MCP Server & Wi-Fi DPP Onboarding (`main/mcp_server.c/.h`, `main/net_manager.c`)**:
+  * Xiaozhi-compatible JSON-RPC 2.0 MCP server directly in ESP32-P4 firmware (`GET /api/mcp/tools`, `POST /api/mcp`), Wi-Fi Easy Connect DPP QR onboarding, and high-throughput ESP-Hosted Wi-Fi 6 + lwIP PSRAM tuning.
+
 ## [v1.1.0] - 2026-12-26
 
 ### Added

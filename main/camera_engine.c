@@ -1,10 +1,14 @@
 #include "camera_engine.h"
 #include "audio_engine.h"
+#include "sd_storage.h"
+#include "usb_msc_storage.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -23,6 +27,9 @@
 #include "esp_cam_ctlr.h"
 #include "esp_cam_ctlr_csi.h"
 #include "driver/isp.h"
+#include "driver/isp_bf.h"
+#include "driver/isp_sharpen.h"
+#include "driver/isp_color.h"
 #include "driver/jpeg_encode.h"
 
 static const char *TAG = "CAM_ENG";
@@ -39,6 +46,9 @@ static isp_awb_ctlr_t s_awb_ctlr = NULL;
 static jpeg_encoder_handle_t s_jpeg_enc = NULL;
 static bool s_wbg_ok = false;
 static bool s_ccm_ok = false;
+static bool s_bf_enabled = false;
+static bool s_sharp_enabled = false;
+static bool s_color_enabled = false;
 static bool s_isp_enabled = false;
 
 /* Triple-buffered 800x640 RGB565 framebuffers in 32MB PSRAM (128B cache-line aligned) */
@@ -81,9 +91,11 @@ static volatile bool s_want_capture_sfx = false;
 static volatile int s_pending_awb = -1;
 static volatile int s_pending_ccm = -1;
 static volatile int s_pending_exp = -1;
+static volatile int s_pending_isp_preset = -1;
 static volatile bool s_flip_180 = false;
 
 static const int s_exp_targets[4] = { 48, 80, 120, 165 };
+static const char *s_isp_preset_names[4] = { "标准自然", "电影通透", "夜景降噪", "文档锐化" };
 
 static void lock_st(void)   { if (s_st_lock) xSemaphoreTake(s_st_lock, portMAX_DELAY); }
 static void unlock_st(void) { if (s_st_lock) xSemaphoreGive(s_st_lock); }
@@ -177,6 +189,135 @@ static void apply_isp_ccm(bool vivid)
         memcpy(ccm_cfg.matrix, mat_ident, sizeof(mat_ident));
     }
     esp_isp_ccm_configure(s_isp_proc, &ccm_cfg);
+}
+
+/* Hardware ISP Pro Pipeline: Bilateral Filter Denoise + Edge Sharpen + Color Tone (0% CPU!) */
+static void apply_isp_preset(int preset)
+{
+    if (!s_isp_proc) return;
+    if (preset < 0 || preset > 3) preset = 0;
+
+    /* 1. Bilateral Filter (hardware spatial noise reduction) */
+    static const uint8_t bf_lvl[4] = { 5, 6, 15, 3 };
+    esp_isp_bf_config_t bf_cfg = {
+        .padding_mode = ISP_BF_EDGE_PADDING_MODE_SRND_DATA,
+        .padding_data = 0,
+        .bf_template = {
+            { 1, 2, 1 },
+            { 2, 4, 2 },
+            { 1, 2, 1 },
+        },
+        .denoising_level = bf_lvl[preset],
+        .padding_line_tail_valid_start_pixel = 0,
+        .padding_line_tail_valid_end_pixel = 0,
+        .flags.update_once_configured = 1,
+    };
+    if (esp_isp_bf_configure(s_isp_proc, &bf_cfg) == ESP_OK && !s_bf_enabled) {
+        if (esp_isp_bf_enable(s_isp_proc) == ESP_OK) s_bf_enabled = true;
+    }
+
+    /* 2. Hardware Edge Sharpen (3.5 fixed-point high/mid freq gain) */
+    static const uint8_t sh_h_int[4] = { 1, 2, 1, 3 };
+    static const uint8_t sh_h_dec[4] = { 12, 0, 0, 8 };
+    static const uint8_t sh_m_int[4] = { 1, 1, 0, 2 };
+    static const uint8_t sh_m_dec[4] = { 4, 10, 24, 0 };
+    esp_isp_sharpen_config_t sh_cfg = {
+        .h_freq_coeff = { .decimal = sh_h_dec[preset], .integer = sh_h_int[preset] },
+        .m_freq_coeff = { .decimal = sh_m_dec[preset], .integer = sh_m_int[preset] },
+        .h_thresh = (preset == 3) ? 16 : 26,
+        .l_thresh = (preset == 3) ? 6  : 10,
+        .padding_mode = ISP_SHARPEN_EDGE_PADDING_MODE_SRND_DATA,
+        .padding_data = 0,
+        .sharpen_template = {
+            { 1, 2, 1 },
+            { 2, 4, 2 },
+            { 1, 2, 1 },
+        },
+        .padding_line_tail_valid_start_pixel = 0,
+        .padding_line_tail_valid_end_pixel = 0,
+        .flags.update_once_configured = 1,
+    };
+    if (esp_isp_sharpen_configure(s_isp_proc, &sh_cfg) == ESP_OK && !s_sharp_enabled) {
+        if (esp_isp_sharpen_enable(s_isp_proc) == ESP_OK) s_sharp_enabled = true;
+    }
+
+    /* 3. Hardware Color (1.7 fixed-point contrast/saturation + brightness) */
+    static const uint8_t con_int[4] = { 1, 1, 1, 1 };
+    static const uint8_t con_dec[4] = { 4, 20, 14, 42 };
+    static const uint8_t sat_int[4] = { 1, 1, 1, 0 };
+    static const uint8_t sat_dec[4] = { 8, 44, 4, 108 };
+    static const int     br_val[4]  = { 0, 6, 26, 10 };
+    esp_isp_color_config_t col_cfg = {
+        .color_contrast   = { .decimal = con_dec[preset], .integer = con_int[preset] },
+        .color_saturation = { .decimal = sat_dec[preset], .integer = sat_int[preset] },
+        .color_hue        = 0,
+        .color_brightness = br_val[preset],
+        .flags.update_once_configured = 1,
+    };
+    if (esp_isp_color_configure(s_isp_proc, &col_cfg) == ESP_OK && !s_color_enabled) {
+        if (esp_isp_color_enable(s_isp_proc) == ESP_OK) s_color_enabled = true;
+    }
+
+    /* Sync CCM & exposure automatically for Night/Vivid presets */
+    apply_isp_ccm(preset == 0 || preset == 1);
+    if (preset == 2 && s_sensor) {
+        int night_ae = s_exp_targets[3];
+        esp_cam_sensor_set_para_value(s_sensor, ESP_CAM_SENSOR_EXPOSURE_VAL, &night_ae, sizeof(night_ae));
+    } else if (preset == 0 && s_sensor) {
+        int auto_ae = s_exp_targets[1];
+        esp_cam_sensor_set_para_value(s_sensor, ESP_CAM_SENSOR_EXPOSURE_VAL, &auto_ae, sizeof(auto_ae));
+    }
+
+    lock_st();
+    s_st.isp_preset = preset;
+    s_st.ccm_enabled = (preset == 0 || preset == 1);
+    if (preset == 2) s_st.exposure_level = 3;
+    else if (preset == 0) s_st.exposure_level = 1;
+    snprintf(s_st.note, sizeof(s_st.note), "硬件ISP滤镜: %s (BF+锐化+色彩)", s_isp_preset_names[preset]);
+    unlock_st();
+
+    ESP_LOGI(TAG, "Hardware ISP Pro Preset -> [%d] %s (BF=%u)", preset, s_isp_preset_names[preset], bf_lvl[preset]);
+}
+
+static void archive_jpeg_to_storage(const uint8_t *jpg, size_t len, uint32_t photo_idx)
+{
+    if (!jpg || len < 1024) return;
+    sd_storage_status_t sd_st;
+    sd_storage_get_status(&sd_st);
+    usb_msc_status_t usb_st;
+    usb_msc_storage_get_status(&usb_st);
+
+    const char *base = NULL;
+    if (sd_st.mounted) base = "/sdcard/DCIM";
+    else if (usb_st.mounted) base = "/usb/DCIM";
+    if (!base) return;
+
+    mkdir(base, 0775);
+    time_t now = 0;
+    struct tm ti = {0};
+    time(&now);
+    localtime_r(&now, &ti);
+
+    char path[64];
+    if (ti.tm_year + 1900 >= 2024) {
+        snprintf(path, sizeof(path), "%s/P4_%04d%02d%02d_%02d%02d%02d.jpg",
+                 base, ti.tm_year + 1900, ti.tm_mon + 1, ti.tm_mday,
+                 ti.tm_hour, ti.tm_min, ti.tm_sec);
+    } else {
+        snprintf(path, sizeof(path), "%s/P4_IMG_%04lu.jpg", base, (unsigned long)photo_idx);
+    }
+
+    FILE *fp = fopen(path, "wb");
+    if (fp) {
+        size_t wr = fwrite(jpg, 1, len, fp);
+        fclose(fp);
+        if (wr == len) {
+            lock_st();
+            snprintf(s_st.last_saved_path, sizeof(s_st.last_saved_path), "%s", path);
+            unlock_st();
+            ESP_LOGI(TAG, "Auto-archived JPEG -> %s (%u bytes)", path, (unsigned)len);
+        }
+    }
 }
 
 static esp_err_t set_hw_streaming(bool enable)
@@ -332,6 +473,7 @@ static esp_err_t encode_latest_frame_to_jpeg(bool play_sfx)
 
     lock_st();
     s_st.photo_count++;
+    uint32_t cur_photo = s_st.photo_count;
     s_st.last_jpg_bytes = jpg_size;
     s_st.last_enc_ms = enc_ms;
     snprintf(s_st.note, sizeof(s_st.note), "第 %lu 张已保存 (%.1f KB / %lums)",
@@ -339,6 +481,11 @@ static esp_err_t encode_latest_frame_to_jpeg(bool play_sfx)
              (float)jpg_size / 1024.0f,
              (unsigned long)enc_ms);
     unlock_st();
+
+    /* Auto-archive user shutter captures to TF card (/sdcard/DCIM) or USB (/usb/DCIM) */
+    if (play_sfx) {
+        archive_jpeg_to_storage(s_last_jpg, jpg_size, cur_photo);
+    }
 
     ESP_LOGI(TAG, "Hardware JPEG Captured Photo #%lu: %lu bytes (%.1f KB) in %lu ms",
              (unsigned long)s_st.photo_count, (unsigned long)jpg_size,
@@ -539,12 +686,13 @@ static esp_err_t init_camera_hardware(void)
         esp_isp_awb_controller_enable(s_awb_ctlr);
     }
 
-    /* Hardware Color Correction Matrix (CCM) */
+    /* Hardware Color Correction Matrix (CCM) + ISP Pro BF/Sharpen/Color default preset */
     s_ccm_ok = true;
     apply_isp_ccm(true);
     if (esp_isp_ccm_enable(s_isp_proc) != ESP_OK) {
         s_ccm_ok = false;
     }
+    apply_isp_preset(0);
 
     lock_st();
     s_st.ready = true;
@@ -651,6 +799,12 @@ static void camera_worker_task(void *arg)
             s_st.exposure_level = lvl;
             unlock_st();
             ESP_LOGI(TAG, "OV5647 Exposure Target -> level %d (AE=%d)", lvl, target);
+        }
+
+        if (s_pending_isp_preset >= 0) {
+            int p = s_pending_isp_preset;
+            s_pending_isp_preset = -1;
+            apply_isp_preset(p);
         }
 
         /* 2. Honor on-demand streaming toggle */
@@ -793,6 +947,26 @@ const uint8_t *camera_engine_acquire_display_frame(uint32_t *io_last_seq)
     return ret;
 }
 
+bool camera_engine_copy_frame_rgb565(uint8_t *dst_buf, uint32_t *io_last_seq)
+{
+    if (!dst_buf || !io_last_seq || !s_fb[0] || !s_st.ready) return false;
+    uint8_t *src = NULL;
+    portENTER_CRITICAL(&s_buf_mux);
+    if (s_frame_seq != *io_last_seq) {
+        *io_last_seq = s_frame_seq;
+        src = s_fb[s_ready_idx];
+    }
+    portEXIT_CRITICAL(&s_buf_mux);
+    if (!src) return false;
+
+    esp_cache_msync(src, CAM_FRAME_SIZE, ESP_CACHE_MSYNC_FLAG_DIR_M2C);
+    memcpy(dst_buf, src, CAM_FRAME_SIZE);
+    if (s_flip_180) {
+        flip_rgb565_180_inplace((uint16_t *)dst_buf, CAM_IMG_WIDTH * CAM_IMG_HEIGHT);
+    }
+    return true;
+}
+
 void camera_engine_request_capture(bool play_sfx)
 {
     s_want_capture_sfx = play_sfx;
@@ -839,6 +1013,61 @@ esp_err_t camera_engine_copy_last_jpeg(uint8_t **out_buf, size_t *out_len)
 void camera_engine_set_awb(bool enable)      { s_pending_awb = enable ? 1 : 0; }
 void camera_engine_set_ccm(bool enable)      { s_pending_ccm = enable ? 1 : 0; }
 void camera_engine_set_exposure(int level)   { s_pending_exp = level; }
+void camera_engine_set_isp_preset(int preset){ s_pending_isp_preset = preset; }
+
+const char *camera_engine_get_isp_preset_name(int preset)
+{
+    if (preset < 0 || preset > 3) preset = 0;
+    return s_isp_preset_names[preset];
+}
+
+esp_err_t camera_engine_grab_stream_jpeg(uint8_t **out_jpg, size_t *out_len, uint8_t quality)
+{
+    if (!out_jpg || !out_len || !s_fb[0] || !s_jpeg_in || !s_st.ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    int snap_idx = 0;
+    portENTER_CRITICAL(&s_buf_mux);
+    snap_idx = s_ready_idx;
+    portEXIT_CRITICAL(&s_buf_mux);
+
+    uint8_t *src = s_fb[snap_idx];
+    esp_cache_msync(src, CAM_FRAME_SIZE, ESP_CACHE_MSYNC_FLAG_DIR_M2C);
+    if (s_jpg_lock) xSemaphoreTake(s_jpg_lock, portMAX_DELAY);
+    memcpy(s_jpeg_in, src, CAM_FRAME_SIZE);
+    if (s_flip_180) {
+        flip_rgb565_180_inplace((uint16_t *)s_jpeg_in, CAM_IMG_WIDTH * CAM_IMG_HEIGHT);
+    }
+    esp_cache_msync(s_jpeg_in, CAM_FRAME_SIZE, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+
+    jpeg_encode_cfg_t enc_cfg = {
+        .width = CAM_IMG_WIDTH,
+        .height = CAM_IMG_HEIGHT,
+        .src_type = JPEG_ENCODE_IN_FORMAT_RGB565,
+        .sub_sample = JPEG_DOWN_SAMPLING_YUV420,
+        .image_quality = quality ? quality : 52,
+        .pixel_reverse = false,
+    };
+    uint32_t jpg_size = 0;
+    esp_err_t err = jpeg_encoder_process(s_jpeg_enc, &enc_cfg,
+                                         s_jpeg_in, CAM_FRAME_SIZE,
+                                         s_jpeg_out, (uint32_t)s_jpeg_out_alloc,
+                                         &jpg_size);
+    if (err == ESP_OK && jpg_size > 0 && jpg_size <= s_jpeg_out_alloc) {
+        uint8_t *copy = (uint8_t *)heap_caps_malloc(jpg_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (copy) {
+            memcpy(copy, s_jpeg_out, jpg_size);
+            *out_jpg = copy;
+            *out_len = jpg_size;
+        } else {
+            err = ESP_ERR_NO_MEM;
+        }
+    } else if (err == ESP_OK) {
+        err = ESP_FAIL;
+    }
+    if (s_jpg_lock) xSemaphoreGive(s_jpg_lock);
+    return err;
+}
 
 void camera_engine_set_flip180(bool enable)
 {

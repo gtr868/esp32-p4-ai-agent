@@ -25,12 +25,14 @@
 
 ## 核心差异化亮点
 
-不同于停留在“云端语音聊天”的普通嵌入式 Demo，**ESP32-P4 AI Agent (P4-Jarvis)** 打通了从裸机硬件到端侧大模型的完整全栈闭环：
+不同于停留在“云端语音聊天”的普通嵌入式 Demo，**ESP32-P4 AI Agent (P4-Jarvis OS)** 打通了从裸机硬件到端侧大模型的完整全栈闭环：
 
-1. **免硬件 30 秒极速体验（`--demo` 虚拟开发板模式）**：手里还没买 ESP32-P4 开发板？只需运行 `python pc_ai_gateway/server.py --open-ui --demo`，内置的 **虚拟 ESP32-P4 模拟器（`demo_board.py`）** 立刻上线，在浏览器里零成本体验 Web 控制台、投屏与 MCP 工具！
-2. **标准 MCP 硬件服务端（`mcp_server.py`）**：原生实现 **Model Context Protocol (JSON-RPC 2.0)**，让 **Claude Desktop / Cursor / Windsurf / Antigravity** 直接调用你的 ESP32-P4 物理硬件——远程拍照看世界、往 10.1 寸屏幕推消息、通过 8Ω 2W 喇叭开口说话！
-3. **端到端自微调 7B 本地大模型（LoRA SFT + DPO）**：完整开源知识蒸馏扩增脚本、SFT/DPO 数据集、LLaMA-Factory 配置、训练 Loss 曲线与 Ollama `Modelfile`，消费级 8GB 显存笔记本 **~50 tok/s 离线零费用运行**。
-4. **跨端自主 GUI 操控 + 4G 射频雷达**：能视觉看屏并多步自主操作 Windows 电脑与 Android (ADB) / HarmonyOS (HDC) 平板，还支持 USB Host 直连 ESP32-S3 实现 4G LTE 被动射频雷达可视化。
+1. **免硬件 30 秒极速体验（`--demo` 虚拟开发板模式）**：只需运行 `python pc_ai_gateway/server.py --open-ui --demo`，内置的 **虚拟 ESP32-P4 模拟器（`demo_board.py`）** 立刻上线，在浏览器里零成本体验 Web 控制台、投屏与 MCP 工具。
+2. **双层 MCP 硬件架构（板端原生 C + 电脑端 Python）**：固件内原生实现 **小智兼容 JSON-RPC 2.0 MCP Server**（`main/mcp_server.c`，`/api/mcp`），同时提供电脑端 stdio MCP Server（`pc_ai_gateway/mcp_server.py`），让 Claude Desktop / Cursor / Antigravity 直接操控摄像头、大屏与喇叭。
+3. **平板级 iOS 液态玻璃 OS（`ui_tablet_os.c` / `ui_proactive_views.c` / `ui_theme.c`）**：支持上下滑两页液态玻璃控制中心、日/夜主题切换、StandBy 待机时钟、**ESP32-P4 2D PPA 硬件加速**、**ThorVG + Lottie** 矢量语音光环、**LVGL 9.6 TinyTTF** 矢量中文，以及 **Wi-Fi DPP 扫码免密配网**。
+4. **主动智能 Proactive OS（`proactive_os.c` + `pc_ai_gateway/proactive_os.py`）**：实时 **AIDA64 电脑硬件监控副屏**（1–2 Hz 推送 CPU / 内存 / RTX GPU 显存温度 / 网速）、**视觉在席守护**（人脸识别主人欢迎播报 + 离席自动 `Win+L` 锁屏 + 陌生人告警）、四端 Stream Deck 场景宏、番茄钟与 SQLite 长期记忆库。
+5. **端侧离线视觉与语音 AI（`face_who.cpp` + `offline_sr.c`）**：集成官方 **ESP-WHO / ESP-DL PIE SIMD** 人脸 5 点关键点检测 + MobileFaceNet 人脸识别（`/spiffs/face.db`），以及 **ESP-SR WakeNet9 + MultiNet7** 0ms 离线唤醒与本地中文指令控制。
+6. **端到端自微调 7B 本地大模型（LoRA SFT + DPO）**：完整开源知识蒸馏脚本、SFT/DPO 数据集、LLaMA-Factory 配置、Loss 曲线与 Ollama `Modelfile`，消费级 8GB 显存笔记本 **~50 tok/s 离线零费用运行**。
 
 ---
 
@@ -171,12 +173,12 @@ python server.py --open-ui   # 启动网关 (:8765) 并打开 Web 控制台
 
 ---
 
-## 演进路线图（v1.x → v2.0）
+## 演进路线图（v1.x → v2.x）
 
 - [x] **v1.0**：ESP32-P4 10.1" 浅色 LVGL 中控、OV5647 硬件 ISP、ES8311 全双工语音、PC Agent 网关、Qwen2.5-7B LoRA (SFT+DPO) 与预编译合并固件
 - [x] **v1.1**：标准 **MCP 硬件服务端**（`mcp_server.py`）、**免硬件 `--demo` 模拟器**（`demo_board.py`）、浏览器在线刷机页与 CI 自动化单元测试
-- [ ] **v2.0**：将 `main/main.c` 解耦为模块化 ESP-IDF 组件（`hal_board` → `service_bus` → `ui_apps`），支持 4.3" / 7" / 10.1" 多板卡与多分辨率适配
-- [ ] **v2.1**：板端原生 MCP WebSocket 桥接与 Web 控制台一键 OTA 固件升级
+- [x] **v2.0（已同步源码）**：iOS 液态玻璃平板 OS（`ui_tablet_os.c`）、2D PPA + ThorVG Lottie + TinyTTF、主动智能 Proactive OS & AIDA64 电脑监控副屏（`proactive_os.c/.py`）、端侧 ESP-WHO 人脸识别（`face_who.cpp`）、ESP-SR WakeNet9+MultiNet7 离线语音（`offline_sr.c`）、板端原生 MCP（`main/mcp_server.c`）与 Wi-Fi DPP 扫码配网
+- [ ] **v2.1**：完成 v2.0 内部 SRAM 调优并发布 v2.0 预编译合并固件 + 多尺寸屏幕适配 + Web 控制台一键 OTA 升级
 
 ---
 

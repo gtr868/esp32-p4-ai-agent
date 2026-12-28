@@ -36,6 +36,7 @@ import tools_agent as ta
 import android_agent as aa
 import local_stt as lstt
 import muse_bridge as mb
+import proactive_os as pos
 import demo_board
 
 DEMO_MODE = False
@@ -479,7 +480,10 @@ def build_cloud_messages(user_text, img_data_url, aud_data_url, cfg, use_memory=
             "遥控开发板摄像头拍眼前物体(capture_board_camera)、或调开发板屏幕亮度/喇叭音量/表情(control_board)，"
             "必须先发出对应的 function tool_calls，拿到真实结果后再用1到2句自然口语中文简短回复。"
         )
-    sys_full = f"{sys_prompt}{tool_rule}\n当前北京时间：{now_str}。"
+    mem_block = pos.get_proactive_os().get_memory_prompt_block()
+    sys_full = f"{sys_prompt}{mem_block}{tool_rule}\n当前北京时间：{now_str}。"
+    if user_text:
+        pos.get_proactive_os().auto_extract_memory(user_text)
     msgs = [{"role": "system", "content": sys_full}]
 
     if use_memory:
@@ -670,7 +674,53 @@ def _describe_tool_stage(name, args, user_text=""):
         return "正在识别电脑屏幕商品中..."
     if name == "pc.autonomous_task":
         return "正在启动自主视觉购物任务中..."
+    if name in ("board_mcp", "board.mcp"):
+        tn = str(a.get("tool_name") or "").strip()
+        if "enroll_face" in tn:
+            return "正在启动 ESP-WHO 录入人脸中..."
+        if "face" in tn:
+            return "正在执行 ESP-WHO 人脸 AI 识别中..."
+        if "rf_radar" in tn:
+            return "正在触发射频雷达扫描中..."
+        return f"正在通过 Xiaozhi MCP 执行【{tn or '硬件工具'}】中..."
     return "智能体正在执行任务中..."
+
+
+def board_mcp_rpc(method, params=None, timeout=6):
+    """Standard Xiaozhi JSON-RPC 2.0 MCP client over HTTP POST /mcp to ESP32-P4."""
+    payload = {
+        "jsonrpc": "2.0",
+        "id": int(time.time() * 1000) % 1000000,
+        "method": method,
+        "params": params if isinstance(params, dict) else {},
+    }
+    raw_body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    st, _, resp_b = board_request("/mcp", method="POST", raw_body=raw_body, content_type="application/json", timeout=timeout)
+    if st != 200:
+        return False, {"error": f"ESP32-P4 MCP HTTP {st}"}
+    try:
+        j = json.loads(resp_b.decode("utf-8", "replace"))
+        return True, j
+    except Exception as e:
+        return False, {"error": f"MCP JSON decode error: {e}"}
+
+
+BUILTIN_MCP_FALLBACK = [
+    {"name": "self.get_device_status", "description": "获取 ESP32-P4 全量硬件/内存/Wi-Fi/人脸/4G雷达状态"},
+    {"name": "self.screen.set_brightness", "description": "调节 10.1 寸屏幕亮度 (15-100)"},
+    {"name": "self.screen.set_expression", "description": "切换大屏拟人表情状态 (idle/listen/think/vision)"},
+    {"name": "self.audio_speaker.set_volume", "description": "调节 ES8311 板载 8Ω 2W 喇叭音量 (0-100)"},
+    {"name": "self.audio_speaker.play_tone", "description": "播放科幻提示音或 8 音阶自检音"},
+    {"name": "self.camera.take_photo", "description": "触发 OV5647 硬件 JPEG 拍照"},
+    {"name": "self.vision.get_face_status", "description": "查询 ESP-WHO 实时人脸检测数、主人身份 ID 与相似度"},
+    {"name": "self.vision.set_face_ai", "description": "开启或关闭 ESP-WHO 离线人脸检测与识别"},
+    {"name": "self.vision.enroll_face", "description": "录入当前镜头前的人脸特征到本地 Flash"},
+    {"name": "self.vision.clear_faces", "description": "清空本地 Flash 人脸特征库"},
+    {"name": "self.ai.set_engine", "description": "切换小P / Meta Muse 引擎、控电脑/平板挡位及声控开关"},
+    {"name": "self.rf_radar.scan", "description": "触发 Wi-Fi 6 / BLE 5.0 / ESP32-S3 4G LTE 射频扫描"},
+    {"name": "self.audio.set_wakeword", "description": "切换板载 0ms 离线唤醒词 (nihaoxiaozhi / jarvis / hilexin)"},
+    {"name": "self.network.start_dpp_qr", "description": "在 10.1 寸大屏弹出或关闭 Wi-Fi Easy Connect (DPP) 扫码配网二维码"},
+]
 
 
 def execute_agent_tool(name, args, cfg, user_text=""):
@@ -751,6 +801,24 @@ def execute_agent_tool(name, args, cfg, user_text=""):
         )
         return res, "", ""
 
+    if name == "board_mcp":
+        tname = (args.get("tool_name") or "").strip()
+        targs = args.get("arguments") if isinstance(args.get("arguments"), dict) else {}
+        if not tname:
+            return "缺少 MCP tool_name 参数。", "", ""
+        try:
+            ok, j = board_mcp_rpc("tools/call", {"name": tname, "arguments": targs}, timeout=6)
+            if ok and isinstance(j, dict):
+                res = j.get("result") or {}
+                content = res.get("content") or []
+                if content and isinstance(content[0], dict) and content[0].get("text"):
+                    return content[0]["text"], "", ""
+                if "error" in j:
+                    return f"MCP 错误: {j['error']}", "", ""
+            return f"ESP32-P4 MCP 返回: {json.dumps(j, ensure_ascii=False)[:220]}", "", ""
+        except Exception as e:
+            return f"连接开发板 Xiaozhi MCP 失败（板子可能离线）: {e}", "", ""
+
     if name == "control_board":
         done = []
         try:
@@ -830,6 +898,7 @@ def _needs_vision_gui_agent(user_text):
         "往下滑", "往上滑", "向下滚", "向上滚", "翻页",
         "看电脑屏", "看看电脑屏", "看屏幕", "看看屏幕", "截屏", "截图",
         "拍照", "拍张照", "拍图", "眼前", "识别物体", "识别文字", "点评我的桌面", "看看我",
+        "人脸", "录入人脸", "人脸识别", "镜头前是谁", "清空人脸", "mcp", "射频扫描", "基站扫描",
         "输入", "填一下", "关闭当前", "关掉标签", "全屏", "暂停", "静音",
     )
     if any(k in t for k in visual_gui_verbs):
@@ -1912,6 +1981,22 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"online": False, "error": str(e)})
             return
 
+        if path == "/api/gw/mcp/tools":
+            try:
+                ok, j = board_mcp_rpc("tools/list", {}, timeout=3)
+                if ok and isinstance(j, dict) and isinstance((j.get("result") or {}).get("tools"), list):
+                    tools = j["result"]["tools"]
+                    self.send_json(200, {"ok": True, "online": True, "protocol": "xiaozhi-mcp-jsonrpc-2.0", "count": len(tools), "tools": tools})
+                    return
+            except Exception:
+                pass
+            self.send_json(200, {"ok": True, "online": False, "protocol": "xiaozhi-mcp-jsonrpc-2.0", "count": len(BUILTIN_MCP_FALLBACK), "tools": BUILTIN_MCP_FALLBACK})
+            return
+
+        if path == "/api/gw/proactive/state":
+            self.send_json(200, pos.get_proactive_os().get_snapshot())
+            return
+
         if path == "/api/gw/board_snapshot.jpg":
             try:
                 _, ct, raw = board_request("/api/snapshot.jpg", timeout=5)
@@ -1954,6 +2039,89 @@ class GatewayHandler(BaseHTTPRequestHandler):
                     self.send_bytes(200, "image/jpeg", f.read())
                 return
             self.send_json(404, {"error": "capture not found"})
+            return
+
+        # 12. Jarvis Proactive OS (4-Device Scene Macros, Long-Term Memory, Watchers, Presence, Confirm & Telemetry)
+        if path == "/api/gw/scene":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                res = pos.get_proactive_os().run_scene(body.get("scene", ""), body.get("source", "web"))
+                self.send_json(200 if res.get("ok") else 400, res)
+            except Exception as e:
+                self.send_json(500, {"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/gw/proactive/confirm":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                res = pos.get_proactive_os().confirm_action(body.get("confirm_id", ""), bool(body.get("approved", False)))
+                self.send_json(200 if res.get("ok") else 400, res)
+            except Exception as e:
+                self.send_json(500, {"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/gw/proactive/event":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                res = pos.get_proactive_os().handle_presence_event(body.get("event", ""), int(body.get("face_id", 0) or 0))
+                self.send_json(200 if res.get("ok") else 400, res)
+            except Exception as e:
+                self.send_json(500, {"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/gw/proactive/memory":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                act = body.get("action", "add")
+                eng = pos.get_proactive_os()
+                if act == "delete":
+                    eng.delete_memory(body.get("id", 0))
+                else:
+                    eng.add_memory(body.get("fact", ""), body.get("category", "习惯"))
+                self.send_json(200, {"ok": True, "memories": eng.list_memories()})
+            except Exception as e:
+                self.send_json(400, {"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/gw/proactive/watcher":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                act = body.get("action", "add")
+                eng = pos.get_proactive_os()
+                if act == "delete":
+                    eng.delete_watcher(body.get("id", 0))
+                else:
+                    eng.add_watcher(
+                        body.get("kind", "timer"),
+                        body.get("name", "提醒"),
+                        body.get("target", ""),
+                        body.get("delay_min", 10),
+                    )
+                self.send_json(200, {"ok": True, "watchers": eng.list_watchers()})
+            except Exception as e:
+                self.send_json(400, {"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/gw/proactive/settings":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                st = pos.get_proactive_os().update_settings(body)
+                self.send_json(200, {"ok": True, "settings": st})
+            except Exception as e:
+                self.send_json(400, {"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/gw/proactive/notify":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                ok = pos.get_proactive_os().notify_board(
+                    body.get("title", "小P 提醒"),
+                    body.get("message", ""),
+                    body.get("type", "info"),
+                )
+                self.send_json(200, {"ok": True, "board_delivered": ok})
+            except Exception as e:
+                self.send_json(400, {"ok": False, "error": str(e)})
             return
 
         self.send_json(404, {"error": "not found"})
@@ -2166,6 +2334,26 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 self.send_json(400, {"ok": False, "error": "invalid engine"})
             return
 
+        # 4d. Xiaozhi JSON-RPC 2.0 MCP Hub Proxy (Web Console / External MCP -> ESP32-P4 /mcp)
+        if path == "/api/gw/mcp/call":
+            try:
+                req = json.loads(raw.decode("utf-8")) if raw else {}
+                tname = (req.get("name") or req.get("tool_name") or "").strip()
+                targs = req.get("arguments") if isinstance(req.get("arguments"), dict) else {}
+                if not tname:
+                    self.send_json(400, {"ok": False, "error": "missing tool name"})
+                    return
+                ok, j = board_mcp_rpc("tools/call", {"name": tname, "arguments": targs}, timeout=6)
+                txt = ""
+                if ok and isinstance(j, dict):
+                    c = ((j.get("result") or {}).get("content") or [])
+                    if c and isinstance(c[0], dict):
+                        txt = c[0].get("text", "")
+                self.send_json(200 if ok else 502, {"ok": ok, "text": txt, "rpc": j})
+            except Exception as e:
+                self.send_json(502, {"ok": False, "error": f"ESP32-P4 离线或 MCP 调用失败: {e}"})
+            return
+
         # 4c-2. Meta Muse BLE Pairing Relay (PC SetupController <-> ESP32-P4 NimBLE)
         if path == "/api/muse/ble/start":
             tok = CONFIG.get("muse_sdk_token", "").strip()
@@ -2374,6 +2562,114 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 self.send_json(502, {"ok": False, "error": str(e)})
             return
 
+        # 11. Forward ESP32-C6 Co-Processor SDIO OTA (.bin) upload to ESP32-P4
+        if path == "/api/gw/c6/ota":
+            if not raw or len(raw) < 65536 or len(raw) > 3 * 1024 * 1024:
+                self.send_json(400, {"ok": False, "error": "ESP32-C6 固件大小需在 64KB~3MB 之间"})
+                return
+            if raw[0] != 0xE9:
+                self.send_json(400, {"ok": False, "error": "无效的 ESP32 固件文件（缺少 0xE9 魔数头）"})
+                return
+            try:
+                st, _, resp = board_request(
+                    "/api/c6/ota",
+                    method="POST",
+                    raw_body=raw,
+                    content_type="application/octet-stream",
+                    timeout=180,
+                )
+                try:
+                    data = json.loads(resp.decode("utf-8", "replace"))
+                except Exception:
+                    data = {"ok": (200 <= st < 300), "note": resp.decode("utf-8", "replace")[:200]}
+                self.send_json(200 if (200 <= st < 300) else 502, data)
+            except Exception as e:
+                self.send_json(502, {"ok": False, "error": f"转发 C6 OTA 到 ESP32-P4 失败: {e}"})
+            return
+
+        # 12. Jarvis Proactive OS (4-Device Scene Macros, Long-Term Memory, Watchers, Presence, Confirm & Telemetry)
+        if path == "/api/gw/scene":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                res = pos.get_proactive_os().run_scene(body.get("scene", ""), body.get("source", "web"))
+                self.send_json(200 if res.get("ok") else 400, res)
+            except Exception as e:
+                self.send_json(500, {"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/gw/proactive/confirm":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                res = pos.get_proactive_os().confirm_action(body.get("confirm_id", ""), bool(body.get("approved", False)))
+                self.send_json(200 if res.get("ok") else 400, res)
+            except Exception as e:
+                self.send_json(500, {"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/gw/proactive/event":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                res = pos.get_proactive_os().handle_presence_event(body.get("event", ""), int(body.get("face_id", 0) or 0))
+                self.send_json(200 if res.get("ok") else 400, res)
+            except Exception as e:
+                self.send_json(500, {"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/gw/proactive/memory":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                act = body.get("action", "add")
+                eng = pos.get_proactive_os()
+                if act == "delete":
+                    eng.delete_memory(body.get("id", 0))
+                else:
+                    eng.add_memory(body.get("fact", ""), body.get("category", "习惯"))
+                self.send_json(200, {"ok": True, "memories": eng.list_memories()})
+            except Exception as e:
+                self.send_json(400, {"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/gw/proactive/watcher":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                act = body.get("action", "add")
+                eng = pos.get_proactive_os()
+                if act == "delete":
+                    eng.delete_watcher(body.get("id", 0))
+                else:
+                    eng.add_watcher(
+                        body.get("kind", "timer"),
+                        body.get("name", "提醒"),
+                        body.get("target", ""),
+                        body.get("delay_min", 10),
+                    )
+                self.send_json(200, {"ok": True, "watchers": eng.list_watchers()})
+            except Exception as e:
+                self.send_json(400, {"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/gw/proactive/settings":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                st = pos.get_proactive_os().update_settings(body)
+                self.send_json(200, {"ok": True, "settings": st})
+            except Exception as e:
+                self.send_json(400, {"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/gw/proactive/notify":
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                ok = pos.get_proactive_os().notify_board(
+                    body.get("title", "小P 提醒"),
+                    body.get("message", ""),
+                    body.get("type", "info"),
+                )
+                self.send_json(200, {"ok": True, "board_delivered": ok})
+            except Exception as e:
+                self.send_json(400, {"ok": False, "error": str(e)})
+            return
+
         self.send_json(404, {"error": "not found"})
 
 
@@ -2508,6 +2804,10 @@ def _handle_muse_gadget_command(cmd, params, timeout=None):
                 return {"ok": True, "result": f"已通过视觉定位到「{desc}」({cx}, {cy})/{sw}x{sh} 并执行点击 ({res})"}
             return {"ok": False, "error": f"当前电脑屏幕上未找到「{desc}」"}
 
+        if cmd == "board.mcp":
+            res, _, _ = execute_agent_tool("board_mcp", params, cfg)
+            return {"ok": True, "result": res}
+
         if cmd == "board.control":
             res, _, _ = execute_agent_tool("control_board", params, cfg)
             return {"ok": True, "result": res}
@@ -2536,6 +2836,35 @@ def main(open_ui=False, demo=False):
     mb.get_muse_bridge().set_command_handler(_handle_muse_gadget_command)
     if CONFIG.get("muse_sdk_token"):
         mb.get_muse_bridge().configure(CONFIG.get("muse_sdk_token", ""), CONFIG.get("muse_vm_id", ""))
+
+    # Attach Jarvis Proactive OS Engine (Telemetry Pusher + SQLite Memory + Watchers + 4-Device Scenes)
+    def _pro_get_cfg():
+        with STATE_LOCK:
+            return dict(CONFIG)
+
+    def _pro_ctrl_pc(action, target):
+        res, _, _ = execute_agent_tool("control_pc", {"action": action, "target": target}, _pro_get_cfg())
+        return res
+
+    def _pro_ctrl_tab(action, target):
+        return aa.tool_control_phone(action, target)
+
+    def _pro_wechat_send(contact, message):
+        res, _, _ = execute_agent_tool("wechat_send", {"contact": contact, "message": message}, _pro_get_cfg())
+        return res
+
+    def _pro_play_music(action, query):
+        res, _, _ = execute_agent_tool("play_music", {"action": action, "query": query}, _pro_get_cfg())
+        return res
+
+    pos.get_proactive_os().attach_hooks(
+        get_config=_pro_get_cfg,
+        get_weather=lambda city: ta.tool_get_weather(city),
+        wechat_send=_pro_wechat_send,
+        control_pc=_pro_ctrl_pc,
+        control_tablet=_pro_ctrl_tab,
+        play_music=_pro_play_music,
+    )
     lan_ip = detect_lan_ip(CONFIG.get("board_ip", "172.20.10.2"))
     if open_ui:
         webbrowser.open(url)
@@ -2545,7 +2874,7 @@ def main(open_ui=False, demo=False):
     print(f"  电脑浏览器访问 : http://127.0.0.1:{PORT}")
     print(f"  开发板专属 API : http://{lan_ip}:{PORT}/v1/chat/completions")
     print(f"  当前主大脑模型 : {CONFIG.get('cloud_model')} (effort={CONFIG.get('reasoning_effort', 'high')})")
-    print(f"  已挂载 AI 技能 : 听歌点歌 | 查天气 | 联网搜资料 | 控电脑 | 看电脑屏 | 控板子拍照")
+    print(f"  已挂载 AI 技能 : 听歌点歌 | 查天气 | 联网搜资料 | 控电脑 | 看电脑屏 | 控板子拍照 | Proactive OS")
     print(f"  开发板目标 IP  : {'Virtual ESP32-P4 Simulator (--demo)' if DEMO_MODE else CONFIG.get('board_ip')}")
     print("=" * 68)
     try:

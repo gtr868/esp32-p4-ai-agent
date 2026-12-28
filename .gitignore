@@ -13,19 +13,23 @@ sdkconfig.old
 *.d
 
 # ==========================================
-# Secrets, Credentials & Device Pairings (NEVER COMMIT)
+# Secrets, Credentials, Personal DB & Device Pairings (NEVER COMMIT)
 # ==========================================
 pc_ai_gateway/config.json
 pc_ai_gateway/muse_pairing.json
 pc_ai_gateway/muse_identity.json
 pc_ai_gateway/.hdc_last_target
+pc_ai_gateway/jarvis_memory.db
+*.db
+*.db-wal
+*.db-shm
 .env
 .env.*
 *.key
 *.pem
 
 # ==========================================
-# Large Media, Captures, Models & Local Tools
+# Large Media, Captures, Models, Fonts & Vendored Binary Components
 # ==========================================
 pc_ai_gateway/captures/
 pc_ai_gateway/models/
@@ -35,7 +39,16 @@ pc_ai_gateway/hdc-tools/
 lora_finetune_kit/*.gguf
 lora_finetune_kit/saves/
 lora_finetune_kit/models/
+spiffs_data/*.ttf
+srmodels/
+components/dl_fft/
+components/dl_fft.tgz
+components/esp-dl/
+components/esp_sr_afe/
+components/human_face_detect/
+components/human_face_recognition/
 *.gguf
+*.espdl
 *.safetensors
 *.pt
 *.pth

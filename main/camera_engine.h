@@ -20,6 +20,7 @@ typedef struct {
     bool ccm_enabled;
     bool flip_180;
     int exposure_level;      /* 0=Dark(48), 1=Auto(80), 2=Bright(120), 3=Max(165) */
+    int isp_preset;          /* 0=标准自然, 1=电影通透, 2=夜景降噪, 3=文档锐化 */
     uint32_t fps_x10;        /* Live sensor FPS * 10 (e.g. 500 = 50.0 fps) */
     uint32_t frame_count;    /* Total captured CSI frames */
     uint32_t photo_count;    /* Total JPEG photos taken */
@@ -28,6 +29,7 @@ typedef struct {
     uint16_t wb_r;           /* Current ISP WBG R gain (256 = 1.0x) */
     uint16_t wb_b;           /* Current ISP WBG B gain (256 = 1.0x) */
     char sensor_name[24];
+    char last_saved_path[64];
     char note[64];
 } camera_status_t;
 
@@ -52,6 +54,12 @@ void camera_engine_set_streaming(bool enable);
  *        or NULL if no new frame since *io_last_seq.
  */
 const uint8_t *camera_engine_acquire_display_frame(uint32_t *io_last_seq);
+
+/**
+ * @brief Thread-safe RGB565 frame copy into caller-owned PSRAM buffer for ESP-WHO AI inference.
+ *        Returns true if a newer frame was copied, false otherwise.
+ */
+bool camera_engine_copy_frame_rgb565(uint8_t *dst_buf, uint32_t *io_last_seq);
 
 /**
  * @brief Trigger a Hardware JPEG photo capture (async-safe from UI or Web).
@@ -89,6 +97,19 @@ void camera_engine_set_flip180(bool enable);
  * @brief Cycle or set OV5647 hardware Auto-Exposure brightness target (0..3).
  */
 void camera_engine_set_exposure(int level);
+
+/**
+ * @brief Switch ESP32-P4 Hardware ISP Pro preset (BF Denoise + Sharpen + Color):
+ *        0=标准自然, 1=电影通透, 2=夜景降噪, 3=文档锐化 (0% CPU overhead!).
+ */
+void camera_engine_set_isp_preset(int preset);
+const char *camera_engine_get_isp_preset_name(int preset);
+
+/**
+ * @brief Grab latest live 800x640 RGB565 frame and hardware-encode to JPEG for MJPEG streaming.
+ *        Allocates *out_jpg in PSRAM (caller must free).
+ */
+esp_err_t camera_engine_grab_stream_jpeg(uint8_t **out_jpg, size_t *out_len, uint8_t quality);
 
 /**
  * @brief Shared thread-safe ESP32-P4 Hardware JPEG encoder helper for screen mirroring.

@@ -4,10 +4,16 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
+#include "esp_lcd_panel_ops.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/**
+ * @brief Register the active MIPI-DSI panel handle (used when display is initialized directly).
+ */
+void screen_mirror_set_panel(esp_lcd_panel_handle_t panel);
 
 /**
  * @brief Initialize ESP32-P4 Hardware-JPEG Screen Mirror (MUSE_MIRROR style) + Cable Serial Listener.

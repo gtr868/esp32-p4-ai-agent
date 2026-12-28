@@ -32,7 +32,11 @@ typedef struct {
     int volume;               /* 0..100 */
     int mic_gain_db;          /* 18, 24, 30, 36 */
     uint8_t mic_level;        /* 0..100 live RMS level */
-    bool voice_active;        /* Simple VAD voice detection */
+    bool voice_active;        /* ESP-SR WebRTC VAD + energy voice detection */
+    bool sr_ns_ready;         /* ESP-SR Noise Suppression active */
+    bool sr_vad_ready;        /* ESP-SR WebRTC Acoustic VAD active */
+    bool sr_agc_ready;        /* ESP-SR Automatic Gain Control active */
+    bool sr_aec_ready;        /* ESP-SR Full-Duplex AEC active */
     uint32_t rec_ms;          /* Current recorded duration in ms */
     uint32_t play_ms;         /* Current playback position in ms */
     uint8_t bars[AUDIO_VIS_BARS]; /* 0..100 scrolling waveform/energy bars */

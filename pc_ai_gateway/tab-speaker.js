@@ -1,6 +1,10 @@
 (() => {
   const el = id => document.getElementById(id);
   const status = el('tabAudioStatus');
+  if (!status || !el('tabSearch') || !el('tabConnect')) {
+    window.musicPlayer = { active: false, disconnected: false, render() {}, dispatch() {}, play() {}, boardState() {} };
+    return;
+  }
   let session = null;
   let commands = Promise.resolve();
   let lastBoardSeq = null;

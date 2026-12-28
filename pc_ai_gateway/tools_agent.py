@@ -264,6 +264,32 @@ AGENT_TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "board_mcp",
+            "description": (
+                "通过 Xiaozhi 标准 JSON-RPC 2.0 MCP 协议直接调用 ESP32-P4 开发板上的 12 项硬件工具："
+                "包括 ESP-WHO 离线人脸检测与身份识别(self.vision.set_face_ai / self.vision.enroll_face / self.vision.get_face_status / self.vision.clear_faces)、"
+                "屏幕亮度(self.screen.set_brightness)、表情(self.screen.set_expression)、喇叭音量/提示音(self.audio_speaker.set_volume / play_tone)、"
+                "OV5647拍照(self.camera.take_photo)、Wi-Fi/BLE/4G射频雷达扫描(self.rf_radar.scan)、设备全量状态(self.get_device_status)。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "tool_name": {
+                        "type": "string",
+                        "description": "MCP 工具名，如 self.vision.set_face_ai / self.vision.enroll_face / self.vision.get_face_status / self.vision.clear_faces / self.screen.set_brightness / self.audio_speaker.set_volume / self.rf_radar.scan / self.get_device_status",
+                    },
+                    "arguments": {
+                        "type": "object",
+                        "description": "传递给该 MCP 工具的参数对象，例如 {\"enable\": true, \"recognize\": true} 或 {\"brightness\": 85} 或 {\"mode\": \"lte_b3\"}",
+                    },
+                },
+                "required": ["tool_name"],
+            },
+        },
+    },
 ]
 
 

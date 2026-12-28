@@ -68,6 +68,7 @@ MUSE_GADGET_GUIDE = (
     "`pc.wechat_send` or `pc.wechat_call`.\n"
     "- When the user explicitly asks to control their tablet/MatePad/phone (平板/手机) — or when told the current gear is locked to tablet (平板) — ALWAYS call `tablet.control`.\n"
     "- To close or exit an app on the tablet (e.g. 关闭B站 / 退出抖音 / 关掉微信), ALWAYS call `tablet.control(action='close_app', target='<app name>')` — NEVER just guess back/home!\n"
+    "- When the user asks about ESP-WHO face detection/recognition (人脸识别/录入人脸/看看镜头前是谁) or ESP32-P4 hardware MCP controls (brightness, volume, RF radar scan, device status), ALWAYS call `board.mcp`.\n"
     "- Keep final replies concise and natural in Chinese.\n"
 )
 
@@ -186,6 +187,21 @@ MUSE_COMMAND_SPECS = {
             "double_click": {"type": "boolean", "description": "True to double-click instead of single click."},
         },
         "timeout_ms": 30000,
+    },
+    "board.mcp": {
+        "description": (
+            "Invoke any Xiaozhi JSON-RPC 2.0 MCP hardware tool on the ESP32-P4 board, including ESP-WHO Face Detection & Recognition "
+            "(self.vision.set_face_ai, self.vision.enroll_face, self.vision.get_face_status, self.vision.clear_faces), "
+            "screen brightness (self.screen.set_brightness), speaker volume (self.audio_speaker.set_volume), "
+            "camera capture (self.camera.take_photo), RF/4G radar scan (self.rf_radar.scan), and status (self.get_device_status)."
+        ),
+        "required": {
+            "tool_name": {"type": "string", "description": "Xiaozhi MCP tool name (e.g. self.vision.enroll_face, self.vision.get_face_status, self.vision.set_face_ai, self.rf_radar.scan)."},
+        },
+        "optional": {
+            "arguments": {"type": "object", "description": "JSON arguments object for the MCP tool."},
+        },
+        "timeout_ms": 15000,
     },
     "board.control": {
         "description": "Control the ESP32-P4 10.1-inch desktop display brightness (15-100) or speaker volume (0-100).",

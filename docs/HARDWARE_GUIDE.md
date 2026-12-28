@@ -26,8 +26,9 @@
 | `partition-table` | 分区表 | `0x8000` | `0x1000` | 分区表二进制描述 |
 | `nvs` | `data/nvs` | `0x9000` | 24 KB (`0x6000`) | 掉电保存 Wi-Fi 凭据、AI 引擎配置与系统参数 |
 | `phy_init` | `data/phy` | `0xf000` | 4 KB (`0x1000`) | 射频校准参数 |
-| `factory` | `app/factory` | `0x10000` | **6 MB** (`0x600000`) | 主固件（容纳 LVGL、中文字库 `font_zh_20/28` 与吉祥物资源） |
-| `storage` | `data/spiffs` | `0x610000` | **4 MB** (`0x400000`) | 板端静态文件与缓存存储区 |
+| `factory` | `app/factory` | `0x10000` | **6 MB** (`0x600000`) | 主固件（容纳 LVGL 9.6、Proactive OS、ESP-WHO、MCP 与中文字库） |
+| `storage` | `data/spiffs` | `0x610000` | **4 MB** (`0x400000`) | `/spiffs/zh.ttf` 矢量中文字库与 `/spiffs/face.db` 本地人脸特征库 |
+| `model` | `data/spiffs` | `0xA10000` | **5.875 MB** (`0x5E0000`) | ESP-SR WakeNet9 + MultiNet7 离线语音识别模型分区（`srmodels.bin`） |
 
 ---
 

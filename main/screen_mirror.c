@@ -115,12 +115,19 @@ bool screen_mirror_pop_key(char *out_ch)
     return got;
 }
 
+static esp_lcd_panel_handle_t s_custom_panel = NULL;
+
+void screen_mirror_set_panel(esp_lcd_panel_handle_t panel)
+{
+    s_custom_panel = panel;
+}
+
 esp_err_t screen_mirror_capture_jpeg(uint8_t **out_jpg, size_t *out_len)
 {
     if (!out_jpg || !out_len || !s_mirror_rgb565 || !s_cap_lock) {
         return ESP_ERR_INVALID_STATE;
     }
-    esp_lcd_panel_handle_t panel = bsp_display_get_panel_handle();
+    esp_lcd_panel_handle_t panel = s_custom_panel ? s_custom_panel : bsp_display_get_panel_handle();
     if (!panel) {
         return ESP_ERR_INVALID_STATE;
     }

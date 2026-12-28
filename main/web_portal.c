@@ -1,7 +1,12 @@
 #include "web_portal.h"
 #include "net_manager.h"
 #include "audio_engine.h"
+#include "offline_sr.h"
 #include "camera_engine.h"
+#include "face_who.h"
+#include "mcp_server.h"
+#include "proactive_os.h"
+#include "esp_hosted.h"
 #include "screen_mirror.h"
 #include "muse_ble_relay.h"
 #include "ai_brain.h"
@@ -27,6 +32,7 @@
 static const char *TAG = "WEB_PORTAL";
 
 static httpd_handle_t s_server = NULL;
+static httpd_handle_t s_stream_server = NULL;
 static web_portal_callbacks_t s_cbs = {0};
 
 static int hex_val(char c)
@@ -347,6 +353,8 @@ static esp_err_t status_get_handler(httpd_req_t *req)
         cJSON_AddItemToArray(actions, cJSON_CreateNumber(ast.player_actions[i]));
     cJSON_AddNumberToObject(root, "psram_mb", (double)psram_mb);
     cJSON_AddNumberToObject(root, "iram_kb", iram_kb);
+    cJSON_AddNumberToObject(root, "chip_temp_c", (double)p4_sys_get_temp_c());
+    cJSON_AddNumberToObject(root, "ui_fps", (double)p4_sys_get_ui_fps());
     cJSON_AddNumberToObject(root, "mode", mode);
     cJSON_AddNumberToObject(root, "brightness", bright);
 
@@ -354,10 +362,33 @@ static esp_err_t status_get_handler(httpd_req_t *req)
     cJSON_AddStringToObject(root, "wifi_ip", st.wifi_ip);
     cJSON_AddNumberToObject(root, "wifi_rssi", (int)st.wifi_rssi);
     cJSON_AddStringToObject(root, "wifi_note", st.wifi_note);
+    cJSON_AddStringToObject(root, "c6_fw_ver", st.c6_fw_ver);
+    cJSON_AddBoolToObject(root, "c6_link_up", st.c6_link_up);
+    cJSON_AddNumberToObject(root, "c6_recoveries", st.c6_recoveries);
     cJSON_AddStringToObject(root, "eth_ip", st.eth_ip);
     cJSON_AddStringToObject(root, "eth_note", st.eth_note);
 
     cJSON_AddBoolToObject(root, "audio_ready", ast.ready);
+    cJSON_AddBoolToObject(root, "sr_ns", ast.sr_ns_ready);
+    cJSON_AddBoolToObject(root, "sr_vad", ast.sr_vad_ready);
+    cJSON_AddBoolToObject(root, "sr_agc", ast.sr_agc_ready);
+    cJSON_AddBoolToObject(root, "sr_aec", ast.sr_aec_ready);
+
+    offline_sr_status_t osr;
+    offline_sr_get_status(&osr);
+    cJSON_AddBoolToObject(root, "sr_models", osr.models_mounted);
+    cJSON_AddBoolToObject(root, "sr_wn", osr.wn_ready);
+    cJSON_AddBoolToObject(root, "sr_mn", osr.mn_ready);
+    cJSON_AddStringToObject(root, "sr_wake_word", osr.active_wake_word);
+    cJSON_AddStringToObject(root, "sr_wake_label", osr.wake_label);
+    cJSON_AddNumberToObject(root, "sr_wake_count", (double)osr.wake_count);
+    cJSON_AddNumberToObject(root, "sr_cmd_count", (double)osr.cmd_count);
+    cJSON_AddStringToObject(root, "sr_last_cmd", osr.last_cmd_text);
+    cJSON_AddStringToObject(root, "sr_note", osr.note);
+
+    cJSON_AddBoolToObject(root, "dpp_active", st.dpp_active);
+    cJSON_AddStringToObject(root, "dpp_uri", st.dpp_uri);
+    cJSON_AddStringToObject(root, "dpp_note", st.dpp_note);
     cJSON_AddNumberToObject(root, "audio_mode", (int)ast.mode);
     cJSON_AddNumberToObject(root, "volume", ast.volume);
     cJSON_AddNumberToObject(root, "mic_gain", ast.mic_gain_db);
@@ -404,6 +435,17 @@ static esp_err_t status_get_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(root, "cam_flip", cst.flip_180);
     cJSON_AddNumberToObject(root, "cam_exp", cst.exposure_level);
     cJSON_AddStringToObject(root, "cam_note", cst.note);
+
+    face_who_status_t fst;
+    face_who_get_status(&fst);
+    cJSON_AddBoolToObject(root, "face_enabled", fst.enabled);
+    cJSON_AddNumberToObject(root, "face_count", fst.face_count);
+    cJSON_AddNumberToObject(root, "face_id", fst.last_recognized_id);
+    cJSON_AddNumberToObject(root, "face_sim", (double)fst.last_similarity);
+    cJSON_AddNumberToObject(root, "face_enrolled", fst.enrolled_count);
+    cJSON_AddNumberToObject(root, "face_ms", (double)fst.infer_ms);
+    cJSON_AddStringToObject(root, "face_note", fst.note);
+    cJSON_AddNumberToObject(root, "mcp_tools", mcp_server_get_tool_count());
 
     cJSON_AddBoolToObject(root, "ai_cfg", aist.configured);
     cJSON_AddBoolToObject(root, "ai_busy", aist.busy);
@@ -458,6 +500,7 @@ static esp_err_t control_post_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+
 static esp_err_t audio_post_handler(httpd_req_t *req)
 {
     char query[192] = {0};
@@ -491,6 +534,7 @@ static esp_err_t audio_post_handler(httpd_req_t *req)
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
+
 
 static esp_err_t send_last_jpeg_response(httpd_req_t *req)
 {
@@ -548,11 +592,163 @@ static esp_err_t camera_post_handler(httpd_req_t *req)
         if (httpd_query_key_value(query, "exp", val, sizeof(val)) == ESP_OK) {
             camera_engine_set_exposure(atoi(val));
         }
+        if (httpd_query_key_value(query, "isp", val, sizeof(val)) == ESP_OK) {
+            camera_engine_set_isp_preset(atoi(val));
+        }
     }
 
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
+
+/* Dedicated Port 81 Hardware MJPEG Live Video Stream (inspired by espressif/esp-video-components)
+ * Runs on its own lightweight httpd instance so port 80 API/MCP/AI requests stay 100% non-blocking! */
+static esp_err_t mjpeg_stream_get_handler(httpd_req_t *req)
+{
+    static const char *CTYPE = "multipart/x-mixed-replace;boundary=p4jarvisframe";
+    static const char *PART_HDR = "\r\n--p4jarvisframe\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n";
+
+    camera_status_t st0;
+    camera_engine_get_status(&st0);
+    if (!st0.ready) {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        return httpd_resp_sendstr(req, "OV5647 camera not ready");
+    }
+
+    bool was_streaming = st0.streaming;
+    if (!was_streaming) {
+        camera_engine_set_streaming(true);
+        vTaskDelay(pdMS_TO_TICKS(180));
+    }
+
+    httpd_resp_set_type(req, CTYPE);
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache, no-store, must-revalidate");
+
+    esp_err_t res = ESP_OK;
+    char hdr[96];
+    ESP_LOGI(TAG, "MJPEG Live Video Stream client connected (port 81)");
+
+    while (res == ESP_OK) {
+        uint8_t *jpg = NULL;
+        size_t len = 0;
+        if (camera_engine_grab_stream_jpeg(&jpg, &len, 52) == ESP_OK && jpg && len > 0) {
+            int hlen = snprintf(hdr, sizeof(hdr), PART_HDR, (unsigned)len);
+            res = httpd_resp_send_chunk(req, hdr, hlen);
+            if (res == ESP_OK) {
+                res = httpd_resp_send_chunk(req, (const char *)jpg, (ssize_t)len);
+            }
+            free(jpg);
+        }
+        vTaskDelay(pdMS_TO_TICKS(55)); /* ~15-18 FPS silky LAN stream with low Wi-Fi jitter */
+    }
+
+    if (!was_streaming) {
+        camera_engine_set_streaming(false);
+    }
+    ESP_LOGI(TAG, "MJPEG Live Video Stream client disconnected");
+    return res;
+}
+
+static esp_err_t cam_stream_redirect_handler(httpd_req_t *req)
+{
+    char ip[24] = {0};
+    if (!net_manager_get_active_ip(ip, sizeof(ip))) {
+        strcpy(ip, "127.0.0.1");
+    }
+    char loc[64];
+    snprintf(loc, sizeof(loc), "http://%s:81/stream", ip);
+    httpd_resp_set_status(req, "302 Found");
+    httpd_resp_set_hdr(req, "Location", loc);
+    return httpd_resp_send(req, NULL, 0);
+}
+
+/* Receive real-time Windows PC hardware telemetry (1-2Hz) for 10.1" AIDA64 Esports Dashboard */
+static esp_err_t pc_telemetry_post_handler(httpd_req_t *req)
+{
+    int len = req->content_len;
+    if (len <= 0 || len > 1024) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false}");
+    }
+    char buf[1025] = {0};
+    int rd = 0;
+    while (rd < len) {
+        int r = httpd_req_recv(req, buf + rd, len - rd);
+        if (r <= 0) break;
+        rd += r;
+    }
+    buf[rd] = '\0';
+
+    cJSON *j = cJSON_Parse(buf);
+    if (j) {
+        pc_telemetry_t t;
+        memset(&t, 0, sizeof(t));
+        cJSON *it = NULL;
+        if ((it = cJSON_GetObjectItem(j, "cpu_pct")) && cJSON_IsNumber(it)) t.cpu_pct = it->valueint;
+        if ((it = cJSON_GetObjectItem(j, "cpu_temp_c")) && cJSON_IsNumber(it)) t.cpu_temp_c = it->valueint;
+        if ((it = cJSON_GetObjectItem(j, "gpu_pct")) && cJSON_IsNumber(it)) t.gpu_pct = it->valueint;
+        if ((it = cJSON_GetObjectItem(j, "gpu_temp_c")) && cJSON_IsNumber(it)) t.gpu_temp_c = it->valueint;
+        if ((it = cJSON_GetObjectItem(j, "gpu_vram_used_mb")) && cJSON_IsNumber(it)) t.gpu_vram_used_mb = it->valueint;
+        if ((it = cJSON_GetObjectItem(j, "gpu_vram_total_mb")) && cJSON_IsNumber(it)) t.gpu_vram_total_mb = it->valueint;
+        if ((it = cJSON_GetObjectItem(j, "ram_pct")) && cJSON_IsNumber(it)) t.ram_pct = it->valueint;
+        if ((it = cJSON_GetObjectItem(j, "ram_used_gb")) && cJSON_IsNumber(it)) t.ram_used_gb = (float)it->valuedouble;
+        if ((it = cJSON_GetObjectItem(j, "ram_total_gb")) && cJSON_IsNumber(it)) t.ram_total_gb = (float)it->valuedouble;
+        if ((it = cJSON_GetObjectItem(j, "net_down_kbps")) && cJSON_IsNumber(it)) t.net_down_kbps = (float)it->valuedouble;
+        if ((it = cJSON_GetObjectItem(j, "net_up_kbps")) && cJSON_IsNumber(it)) t.net_up_kbps = (float)it->valuedouble;
+        if ((it = cJSON_GetObjectItem(j, "mem_count")) && cJSON_IsNumber(it)) t.mem_count = it->valueint;
+        if ((it = cJSON_GetObjectItem(j, "watcher_count")) && cJSON_IsNumber(it)) t.watcher_count = it->valueint;
+        if ((it = cJSON_GetObjectItem(j, "gpu_name")) && cJSON_IsString(it) && it->valuestring) {
+            snprintf(t.gpu_name, sizeof(t.gpu_name), "%s", it->valuestring);
+        }
+        if ((it = cJSON_GetObjectItem(j, "active_app")) && cJSON_IsString(it) && it->valuestring) {
+            snprintf(t.active_app, sizeof(t.active_app), "%s", it->valuestring);
+        }
+        proactive_os_update_pc_telemetry(&t);
+        cJSON_Delete(j);
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+/* Receive Proactive Watchdog alert or Confirm-to-Send WeChat card from PC AI Gateway */
+static esp_err_t proactive_notify_post_handler(httpd_req_t *req)
+{
+    int len = req->content_len;
+    if (len <= 0 || len > 1024) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false}");
+    }
+    char buf[1025] = {0};
+    int rd = 0;
+    while (rd < len) {
+        int r = httpd_req_recv(req, buf + rd, len - rd);
+        if (r <= 0) break;
+        rd += r;
+    }
+    buf[rd] = '\0';
+
+    cJSON *j = cJSON_Parse(buf);
+    if (j) {
+        const char *title = "";
+        const char *msg   = "";
+        const char *cid   = "";
+        const char *ts    = "info";
+        cJSON *it = NULL;
+        if ((it = cJSON_GetObjectItem(j, "title")) && cJSON_IsString(it)) title = it->valuestring;
+        if ((it = cJSON_GetObjectItem(j, "message")) && cJSON_IsString(it)) msg = it->valuestring;
+        if ((it = cJSON_GetObjectItem(j, "confirm_id")) && cJSON_IsString(it)) cid = it->valuestring;
+        if ((it = cJSON_GetObjectItem(j, "type")) && cJSON_IsString(it)) ts = it->valuestring;
+        proactive_alert_type_t tp = PROACTIVE_ALERT_INFO;
+        if (strcmp(ts, "confirm") == 0 || (cid && cid[0])) tp = PROACTIVE_ALERT_CONFIRM;
+        else if (strcmp(ts, "security") == 0) tp = PROACTIVE_ALERT_SECURITY;
+        proactive_os_push_alert(tp, title, msg, cid);
+        cJSON_Delete(j);
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 
 static esp_err_t recording_wav_get_handler(httpd_req_t *req)
 {
@@ -647,6 +843,7 @@ static esp_err_t ai_config_post_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+
 static esp_err_t ai_ask_post_handler(httpd_req_t *req)
 {
     char body[512] = {0};
@@ -672,6 +869,7 @@ static esp_err_t ai_ask_post_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+
 static esp_err_t ai_voice_post_handler(httpd_req_t *req)
 {
     bool vis = true;
@@ -687,12 +885,14 @@ static esp_err_t ai_voice_post_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+
 static esp_err_t ai_test_post_handler(httpd_req_t *req)
 {
     ai_brain_test_connection();
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
+
 
 static esp_err_t ai_handsfree_post_handler(httpd_req_t *req)
 {
@@ -733,6 +933,124 @@ static esp_err_t ai_stage_post_handler(httpd_req_t *req)
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
+
+/* ==================== Xiaozhi JSON-RPC 2.0 MCP Server & ESP-WHO Face Vision API ==================== */
+
+static esp_err_t mcp_rpc_post_handler(httpd_req_t *req)
+{
+    int len = req->content_len;
+    if (len <= 0 || len > 8192) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Invalid length\"}}");
+    }
+    char *body = (char *)heap_caps_malloc((size_t)len + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!body) body = (char *)malloc((size_t)len + 1);
+    if (!body) return httpd_resp_send_500(req);
+
+    int received = 0;
+    while (received < len) {
+        int r = httpd_req_recv(req, body + received, len - received);
+        if (r <= 0) {
+            free(body);
+            return ESP_FAIL;
+        }
+        received += r;
+    }
+    body[received] = '\0';
+
+    char *resp = mcp_server_handle_json(body);
+    free(body);
+    if (!resp) return httpd_resp_send_500(req);
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    esp_err_t err = httpd_resp_sendstr(req, resp);
+    free(resp);
+    return err;
+}
+
+static esp_err_t mcp_tools_get_handler(httpd_req_t *req)
+{
+    char *json = mcp_server_get_tools_json();
+    if (!json) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    esp_err_t err = httpd_resp_sendstr(req, json);
+    free(json);
+    return err;
+}
+
+static esp_err_t vision_face_get_handler(httpd_req_t *req)
+{
+    face_who_status_t fst;
+    face_who_get_status(&fst);
+
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return httpd_resp_send_500(req);
+    cJSON_AddBoolToObject(root, "initialized", fst.initialized);
+    cJSON_AddBoolToObject(root, "enabled", fst.enabled);
+    cJSON_AddBoolToObject(root, "recognize_enabled", fst.recognize_enabled);
+    cJSON_AddBoolToObject(root, "enroll_pending", fst.enroll_pending);
+    cJSON_AddNumberToObject(root, "face_count", fst.face_count);
+    cJSON_AddNumberToObject(root, "enrolled_count", fst.enrolled_count);
+    cJSON_AddNumberToObject(root, "recognized_id", fst.last_recognized_id);
+    cJSON_AddNumberToObject(root, "similarity", (double)fst.last_similarity);
+    cJSON_AddNumberToObject(root, "infer_ms", (double)fst.infer_ms);
+    cJSON_AddStringToObject(root, "note", fst.note);
+
+    cJSON *arr = cJSON_AddArrayToObject(root, "faces");
+    for (int i = 0; i < fst.face_count && i < FACE_WHO_MAX_FACES; i++) {
+        cJSON *f = cJSON_CreateObject();
+        cJSON_AddNumberToObject(f, "x1", fst.faces[i].x1);
+        cJSON_AddNumberToObject(f, "y1", fst.faces[i].y1);
+        cJSON_AddNumberToObject(f, "x2", fst.faces[i].x2);
+        cJSON_AddNumberToObject(f, "y2", fst.faces[i].y2);
+        cJSON_AddNumberToObject(f, "score", (double)fst.faces[i].score);
+        cJSON_AddNumberToObject(f, "id", fst.faces[i].recognized_id);
+        cJSON_AddNumberToObject(f, "sim", (double)fst.faces[i].similarity);
+        cJSON_AddItemToArray(arr, f);
+    }
+
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!out) return httpd_resp_send_500(req);
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    esp_err_t err = httpd_resp_sendstr(req, out);
+    free(out);
+    return err;
+}
+
+static esp_err_t vision_face_post_handler(httpd_req_t *req)
+{
+    char query[96] = {0};
+    char act[24] = {0};
+    char en_s[12] = {0};
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+        httpd_query_key_value(query, "action", act, sizeof(act));
+        httpd_query_key_value(query, "enable", en_s, sizeof(en_s));
+    }
+    if (strcmp(act, "enroll") == 0) {
+        camera_engine_set_streaming(true);
+        face_who_request_enroll();
+    } else if (strcmp(act, "delete_last") == 0) {
+        face_who_delete_last();
+    } else if (strcmp(act, "clear") == 0) {
+        face_who_clear_all();
+    } else {
+        face_who_status_t cur;
+        face_who_get_status(&cur);
+        bool en = (en_s[0] != '\0') ? (atoi(en_s) != 0) : !cur.enabled;
+        if (en) camera_engine_set_streaming(true);
+        face_who_set_enabled(en, true);
+    }
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 
 static esp_err_t audio_stream_post_handler(httpd_req_t *req)
 {
@@ -1131,6 +1449,7 @@ static esp_err_t muse_ble_stop_post_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+
 static esp_err_t muse_ble_status_get_handler(httpd_req_t *req)
 {
     muse_ble_status_t st;
@@ -1149,6 +1468,132 @@ static esp_err_t muse_ble_status_get_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, resp);
 }
 
+static volatile int s_c6_ota_state = 0; /* 0=idle, 1=running, 2=ok, -1=err */
+static volatile int s_c6_ota_pct = 0;
+static char s_c6_ota_note[128] = "就绪（可直接上传 ESP32-C6 固件 .bin 经 SDIO 在线升级）";
+
+static esp_err_t c6_ota_status_get_handler(httpd_req_t *req)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddNumberToObject(root, "state", s_c6_ota_state);
+    cJSON_AddNumberToObject(root, "pct", s_c6_ota_pct);
+    cJSON_AddStringToObject(root, "note", s_c6_ota_note);
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!out) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    esp_err_t res = httpd_resp_send(req, out, HTTPD_RESP_USE_STRLEN);
+    free(out);
+    return res;
+}
+
+static esp_err_t c6_ota_post_handler(httpd_req_t *req)
+{
+    int total = (int)req->content_len;
+    if (total < 65536 || total > 3 * 1024 * 1024) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"ESP32-C6 firmware size must be 64KB..3MB\"}");
+    }
+
+    uint8_t *chunk = (uint8_t *)heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!chunk) return httpd_resp_send_500(req);
+
+    s_c6_ota_state = 1;
+    s_c6_ota_pct = 0;
+    snprintf(s_c6_ota_note, sizeof(s_c6_ota_note), "正在初始化 ESP32-C6 SDIO OTA (%d KB)...", total / 1024);
+
+    int received = 0;
+    bool began = false;
+    esp_err_t err = ESP_OK;
+
+    while (received < total) {
+        int want = total - received;
+        if (want > 4096) want = 4096;
+        int r = httpd_req_recv(req, (char *)chunk, want);
+        if (r <= 0) {
+            if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+            err = ESP_FAIL;
+            snprintf(s_c6_ota_note, sizeof(s_c6_ota_note), "上传中断 (%d/%d)", received, total);
+            break;
+        }
+        if (!began) {
+            /* Validate ESP32 app image magic byte 0xE9 before touching C6 Flash! */
+            if (chunk[0] != 0xE9) {
+                err = ESP_ERR_INVALID_ARG;
+                snprintf(s_c6_ota_note, sizeof(s_c6_ota_note), "文件格式无效（非 ESP32-C6 固件 .bin）");
+                break;
+            }
+            err = esp_hosted_slave_ota_begin();
+            if (err != ESP_OK) {
+                snprintf(s_c6_ota_note, sizeof(s_c6_ota_note), "C6 OTA 启动失败 (%s)", esp_err_to_name(err));
+                break;
+            }
+            began = true;
+        }
+        err = esp_hosted_slave_ota_write(chunk, (uint32_t)r);
+        if (err != ESP_OK) {
+            snprintf(s_c6_ota_note, sizeof(s_c6_ota_note), "C6 SDIO 写入失败 (%s)", esp_err_to_name(err));
+            break;
+        }
+        received += r;
+        s_c6_ota_pct = (int)((int64_t)received * 100LL / total);
+        snprintf(s_c6_ota_note, sizeof(s_c6_ota_note), "正在经 SDIO 写入 ESP32-C6: %d%% (%d/%d KB)",
+                 s_c6_ota_pct, received / 1024, total / 1024);
+    }
+
+    free(chunk);
+
+    if (err == ESP_OK && began) {
+        err = esp_hosted_slave_ota_end();
+        if (err != ESP_OK) {
+            snprintf(s_c6_ota_note, sizeof(s_c6_ota_note), "C6 固件校验失败 (%s)", esp_err_to_name(err));
+        }
+    }
+
+    if (err == ESP_OK && began) {
+        s_c6_ota_state = 2;
+        s_c6_ota_pct = 100;
+        snprintf(s_c6_ota_note, sizeof(s_c6_ota_note), "ESP32-C6 OTA 写入校验完成！正在激活重启 C6...");
+        httpd_resp_set_type(req, "application/json; charset=utf-8");
+        httpd_resp_sendstr(req, "{\"ok\":true,\"pct\":100,\"note\":\"ESP32-C6 SDIO OTA 完成，正在激活新固件！\"}");
+        vTaskDelay(pdMS_TO_TICKS(150));
+        esp_hosted_slave_ota_activate();
+        return ESP_OK;
+    }
+
+    s_c6_ota_state = -1;
+    char eresp[220];
+    snprintf(eresp, sizeof(eresp), "{\"ok\":false,\"error\":\"%s\"}", s_c6_ota_note);
+    httpd_resp_set_status(req, "500 Internal Server Error");
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    return httpd_resp_sendstr(req, eresp);
+}
+
+static esp_err_t net_dpp_start_post_handler(httpd_req_t *req)
+{
+    net_manager_dpp_start();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static esp_err_t net_dpp_stop_post_handler(httpd_req_t *req)
+{
+    net_manager_dpp_stop();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static esp_err_t sr_wakeword_post_handler(httpd_req_t *req)
+{
+    char q[64] = {0}, val[32] = {0};
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+        httpd_query_key_value(q, "word", val, sizeof(val)) == ESP_OK) {
+        offline_sr_set_wake_word(val);
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 esp_err_t web_portal_start(const web_portal_callbacks_t *cbs)
 {
     if (s_server != NULL) {
@@ -1158,11 +1603,21 @@ esp_err_t web_portal_start(const web_portal_callbacks_t *cbs)
         s_cbs = *cbs;
     }
 
+    mcp_hw_callbacks_t mcp_cbs = {
+        .set_brightness = s_cbs.on_set_brightness,
+        .set_mode       = s_cbs.on_set_mode,
+        .get_brightness = s_cbs.get_brightness,
+        .get_mode       = s_cbs.get_mode,
+        .set_standby    = s_cbs.on_set_standby,
+        .set_dark_mode  = s_cbs.on_set_dark_mode,
+    };
+    mcp_server_init(&mcp_cbs);
+
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.stack_size = 8192;
-    config.max_uri_handlers = 40;
-    config.max_open_sockets = 5;   /* Leave >=3 lwIP sockets free for AI HTTP client, Muse BLE relay & SNTP */
+    config.max_uri_handlers = 52;
+    config.max_open_sockets = 8;   /* With LWIP_MAX_SOCKETS=16 in PSRAM, plenty of room for AI, Muse & OTA! */
     config.lru_purge_enable = true;
 
     esp_err_t err = httpd_start(&s_server, &config);
@@ -1176,6 +1631,7 @@ esp_err_t web_portal_start(const web_portal_callbacks_t *cbs)
         { .uri = "/api/status",        .method = HTTP_GET,  .handler = status_get_handler,        .user_ctx = NULL },
         { .uri = "/api/snapshot.jpg",  .method = HTTP_GET,  .handler = snapshot_get_handler,      .user_ctx = NULL },
         { .uri = "/api/live.jpg",      .method = HTTP_GET,  .handler = live_jpg_get_handler,      .user_ctx = NULL },
+        { .uri = "/api/cam/stream",    .method = HTTP_GET,  .handler = cam_stream_redirect_handler,.user_ctx = NULL },
         { .uri = "/api/screen.jpg",    .method = HTTP_GET,  .handler = screen_jpg_get_handler,    .user_ctx = NULL },
         { .uri = "/api/touch",         .method = HTTP_POST, .handler = touch_post_handler,        .user_ctx = NULL },
         { .uri = "/api/key",           .method = HTTP_POST, .handler = key_post_handler,          .user_ctx = NULL },
@@ -1204,6 +1660,17 @@ esp_err_t web_portal_start(const web_portal_callbacks_t *cbs)
         { .uri = "/api/audio/stream", .method = HTTP_POST, .handler = audio_stream_post_handler, .user_ctx = NULL },
         { .uri = "/api/camera",        .method = HTTP_POST, .handler = camera_post_handler,       .user_ctx = NULL },
         { .uri = "/api/wifi",          .method = HTTP_POST, .handler = wifi_post_handler,         .user_ctx = NULL },
+        { .uri = "/mcp",               .method = HTTP_POST, .handler = mcp_rpc_post_handler,      .user_ctx = NULL },
+        { .uri = "/api/mcp/tools",     .method = HTTP_GET,  .handler = mcp_tools_get_handler,     .user_ctx = NULL },
+        { .uri = "/api/vision/face",   .method = HTTP_GET,  .handler = vision_face_get_handler,   .user_ctx = NULL },
+        { .uri = "/api/vision/face",   .method = HTTP_POST, .handler = vision_face_post_handler,  .user_ctx = NULL },
+        { .uri = "/api/c6/ota",        .method = HTTP_POST, .handler = c6_ota_post_handler,       .user_ctx = NULL },
+        { .uri = "/api/c6/ota/status", .method = HTTP_GET,  .handler = c6_ota_status_get_handler, .user_ctx = NULL },
+        { .uri = "/api/net/dpp/start", .method = HTTP_POST, .handler = net_dpp_start_post_handler,.user_ctx = NULL },
+        { .uri = "/api/net/dpp/stop",  .method = HTTP_POST, .handler = net_dpp_stop_post_handler, .user_ctx = NULL },
+        { .uri = "/api/sr/wakeword",   .method = HTTP_POST, .handler = sr_wakeword_post_handler,  .user_ctx = NULL },
+        { .uri = "/api/pc/telemetry",  .method = HTTP_POST, .handler = pc_telemetry_post_handler, .user_ctx = NULL },
+        { .uri = "/api/proactive/notify", .method = HTTP_POST, .handler = proactive_notify_post_handler, .user_ctx = NULL },
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(s_server, &uris[i]);
@@ -1211,11 +1678,34 @@ esp_err_t web_portal_start(const web_portal_callbacks_t *cbs)
 
     net_manager_set_web_running(true);
     ESP_LOGI(TAG, "P4-Jarvis Web Console started on port 80");
+
+    /* Start dedicated lightweight MJPEG Live Video Stream server on port 81 */
+    httpd_config_t scfg = HTTPD_DEFAULT_CONFIG();
+    scfg.server_port = 81;
+    scfg.ctrl_port = 32769;
+    scfg.stack_size = 4096;
+    scfg.max_uri_handlers = 4;
+    scfg.max_open_sockets = 2;
+    scfg.lru_purge_enable = true;
+    if (httpd_start(&s_stream_server, &scfg) == ESP_OK) {
+        const httpd_uri_t s_uri = {
+            .uri = "/stream",
+            .method = HTTP_GET,
+            .handler = mjpeg_stream_get_handler,
+            .user_ctx = NULL,
+        };
+        httpd_register_uri_handler(s_stream_server, &s_uri);
+        ESP_LOGI(TAG, "Hardware MJPEG Live Video Stream started on port 81 (/stream)");
+    }
     return ESP_OK;
 }
 
 void web_portal_stop(void)
 {
+    if (s_stream_server) {
+        httpd_stop(s_stream_server);
+        s_stream_server = NULL;
+    }
     if (s_server) {
         httpd_stop(s_server);
         s_server = NULL;

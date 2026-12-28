@@ -15,6 +15,8 @@
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
 #include "esp_wifi.h"
+#include "esp_dpp.h"
+#include "esp_hosted.h"
 #include "esp_eth.h"
 #include "esp_mac.h"
 #include "nvs_flash.h"
@@ -48,6 +50,8 @@ typedef struct {
     bool pending_connect;
     bool pending_scan;
     bool pending_disconnect;
+    bool pending_dpp_start;
+    bool pending_dpp_stop;
     bool forget_nvs;
     bool save_nvs;
     char ssid[33];
@@ -325,6 +329,58 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         break;
     }
 
+#if CONFIG_WIFI_RMT_DPP_SUPPORT
+    case WIFI_EVENT_DPP_URI_READY: {
+        wifi_event_dpp_uri_ready_t *uri_ev = (wifi_event_dpp_uri_ready_t *)data;
+        if (uri_ev && uri_ev->uri_data_len > 0) {
+            lock_state();
+            size_t n = uri_ev->uri_data_len < (sizeof(s_status.dpp_uri) - 1) ? uri_ev->uri_data_len : (sizeof(s_status.dpp_uri) - 1);
+            memcpy(s_status.dpp_uri, uri_ev->uri, n);
+            s_status.dpp_uri[n] = '\0';
+            s_status.dpp_active = true;
+            s_status.dpp_seq++;
+            snprintf(s_status.dpp_note, sizeof(s_status.dpp_note), "请用手机 Wi-Fi 扫一扫配网（免输密码）");
+            unlock_state();
+            ESP_LOGI(TAG, "Wi-Fi DPP QR URI Ready (%u bytes): %s", (unsigned)n, s_status.dpp_uri);
+        }
+        break;
+    }
+
+    case WIFI_EVENT_DPP_CFG_RECVD: {
+        wifi_event_dpp_config_received_t *cfg_ev = (wifi_event_dpp_config_received_t *)data;
+        if (cfg_ev) {
+            char ssid[33] = {0};
+            char pass[65] = {0};
+            snprintf(ssid, sizeof(ssid), "%.32s", (const char *)cfg_ev->wifi_cfg.sta.ssid);
+            snprintf(pass, sizeof(pass), "%.64s", (const char *)cfg_ev->wifi_cfg.sta.password);
+            ESP_LOGI(TAG, "Wi-Fi DPP Config Received! SSID='%s' -> saving to NVS & connecting", ssid);
+            lock_state();
+            s_status.dpp_active = false;
+            s_status.dpp_seq++;
+            snprintf(s_status.dpp_note, sizeof(s_status.dpp_note), "扫码成功！正在连接 %s...", ssid);
+            unlock_state();
+            net_manager_connect_wifi(ssid, pass, true);
+        }
+        break;
+    }
+
+    case WIFI_EVENT_DPP_FAILED: {
+        wifi_event_dpp_failed_t *fail_ev = (wifi_event_dpp_failed_t *)data;
+        ESP_LOGW(TAG, "Wi-Fi DPP Auth failed (reason=%d)", fail_ev ? (int)fail_ev->failure_reason : -1);
+        lock_state();
+        bool still_on = s_status.dpp_active;
+        if (still_on) {
+            snprintf(s_status.dpp_note, sizeof(s_status.dpp_note), "等待手机扫码中（如超时可重扫）...");
+            s_status.dpp_seq++;
+        }
+        unlock_state();
+        if (still_on) {
+            esp_supp_dpp_start_listen();
+        }
+        break;
+    }
+#endif
+
     default:
         break;
     }
@@ -441,6 +497,24 @@ static void init_ethernet_ip101(void)
     }
 }
 
+static void hosted_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void)arg;
+    (void)base;
+    (void)data;
+    lock_state();
+    if (id == ESP_HOSTED_EVENT_TRANSPORT_UP || id == ESP_HOSTED_EVENT_CP_INIT) {
+        s_status.c6_link_up = true;
+    } else if (id == ESP_HOSTED_EVENT_TRANSPORT_DOWN || id == ESP_HOSTED_EVENT_TRANSPORT_FAILURE) {
+        s_status.c6_link_up = false;
+        s_status.c6_recoveries++;
+    }
+    unlock_state();
+    if (id == ESP_HOSTED_EVENT_TRANSPORT_DOWN || id == ESP_HOSTED_EVENT_TRANSPORT_FAILURE) {
+        ESP_LOGW(TAG, "ESP-Hosted SDIO transport event id=%ld -> auto-recovery tracking", (long)id);
+    }
+}
+
 static void init_wifi_hosted_c6(void)
 {
     lock_state();
@@ -471,6 +545,7 @@ static void init_wifi_hosted_c6(void)
 
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &ip_event_handler, NULL));
+    esp_event_handler_register(ESP_HOSTED_EVENT, ESP_EVENT_ANY_ID, &hosted_event_handler, NULL);
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     err = esp_wifi_start();
@@ -481,6 +556,22 @@ static void init_wifi_hosted_c6(void)
         snprintf(s_status.wifi_note, sizeof(s_status.wifi_note), "Wi-Fi start err");
         unlock_state();
         return;
+    }
+
+    /* Query real ESP32-C6 co-processor firmware version over ESP-Hosted SDIO RPC */
+    esp_hosted_coprocessor_fwver_t fw = {0};
+    if (esp_hosted_get_coprocessor_fwversion(&fw) == ESP_OK) {
+        lock_state();
+        snprintf(s_status.c6_fw_ver, sizeof(s_status.c6_fw_ver), "v%lu.%lu.%lu",
+                 (unsigned long)fw.major1, (unsigned long)fw.minor1, (unsigned long)fw.patch1);
+        s_status.c6_link_up = true;
+        unlock_state();
+        ESP_LOGI(TAG, "ESP32-C6 Co-processor FW: %s (SDIO 4-bit 40MHz OK)", s_status.c6_fw_ver);
+    } else {
+        lock_state();
+        snprintf(s_status.c6_fw_ver, sizeof(s_status.c6_fw_ver), "SDIO-OK");
+        s_status.c6_link_up = true;
+        unlock_state();
     }
 
     s_wifi_inited = true;
@@ -518,7 +609,8 @@ static void net_worker_task(void *arg)
         bool has_cmd = false;
 
         lock_state();
-        if (s_cmd.pending_disconnect || s_cmd.pending_connect || s_cmd.pending_scan) {
+        if (s_cmd.pending_disconnect || s_cmd.pending_connect || s_cmd.pending_scan ||
+            s_cmd.pending_dpp_start || s_cmd.pending_dpp_stop) {
             local_cmd = s_cmd;
             memset(&s_cmd, 0, sizeof(s_cmd));
             has_cmd = true;
@@ -526,6 +618,45 @@ static void net_worker_task(void *arg)
         unlock_state();
 
         if (has_cmd && s_wifi_inited) {
+#if CONFIG_WIFI_RMT_DPP_SUPPORT
+            if (local_cmd.pending_dpp_stop) {
+                esp_supp_dpp_stop_listen();
+                esp_supp_dpp_deinit();
+                lock_state();
+                s_status.dpp_active = false;
+                s_status.dpp_uri[0] = '\0';
+                snprintf(s_status.dpp_note, sizeof(s_status.dpp_note), "扫码配网已关闭");
+                s_status.dpp_seq++;
+                unlock_state();
+            }
+            if (local_cmd.pending_dpp_start) {
+                esp_supp_dpp_stop_listen();
+                esp_supp_dpp_deinit();
+                lock_state();
+                s_status.dpp_active = true;
+                s_status.dpp_uri[0] = '\0';
+                snprintf(s_status.dpp_note, sizeof(s_status.dpp_note), "正在生成 DPP 二维码...");
+                s_status.dpp_seq++;
+                unlock_state();
+
+                esp_err_t derr = esp_supp_dpp_init();
+                if (derr == ESP_OK) {
+                    derr = esp_supp_dpp_bootstrap_gen("1,6,11", DPP_BOOTSTRAP_QR_CODE, NULL, "P4-Jarvis");
+                }
+                if (derr == ESP_OK) {
+                    derr = esp_supp_dpp_start_listen();
+                }
+                if (derr != ESP_OK) {
+                    ESP_LOGW(TAG, "Wi-Fi DPP start failed (%s) — ensure ESP32-C6 slave FW supports DPP", esp_err_to_name(derr));
+                    lock_state();
+                    s_status.dpp_active = false;
+                    snprintf(s_status.dpp_note, sizeof(s_status.dpp_note),
+                             "C6 暂未开启 DPP(%s)，可用网页 C6 OTA 一键升级", esp_err_to_name(derr));
+                    s_status.dpp_seq++;
+                    unlock_state();
+                }
+            }
+#endif
             if (local_cmd.pending_disconnect) {
                 s_auto_reconnect = false;
                 if (local_cmd.forget_nvs) {
@@ -669,7 +800,11 @@ esp_err_t net_manager_start(void)
     unlock_state();
 
     BaseType_t ok = xTaskCreatePinnedToCore(
-        net_worker_task, "net_mgr", 6144, NULL, 5, NULL, 0);
+        net_worker_task, "net_mgr", 5120, NULL, 5, NULL, 0);
+    if (ok != pdPASS) {
+        ok = xTaskCreatePinnedToCoreWithCaps(
+            net_worker_task, "net_mgr", 8192, NULL, 5, NULL, 0, MALLOC_CAP_SPIRAM);
+    }
     return ok == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
@@ -753,4 +888,20 @@ void net_manager_set_web_running(bool running)
     lock_state();
     s_status.web_running = running;
     unlock_state();
+}
+
+esp_err_t net_manager_dpp_start(void)
+{
+    lock_state();
+    s_cmd.pending_dpp_start = true;
+    unlock_state();
+    return ESP_OK;
+}
+
+esp_err_t net_manager_dpp_stop(void)
+{
+    lock_state();
+    s_cmd.pending_dpp_stop = true;
+    unlock_state();
+    return ESP_OK;
 }

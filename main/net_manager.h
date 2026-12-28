@@ -54,6 +54,17 @@ typedef struct {
     bool time_synced;
     bool web_running;
 
+    /* ESP-Hosted Co-processor (ESP32-C6 over SDIO 40MHz) telemetry */
+    char c6_fw_ver[24];
+    bool c6_link_up;
+    uint16_t c6_recoveries;
+
+    /* Wi-Fi Easy Connect (DPP QR Onboarding) */
+    bool dpp_active;
+    uint32_t dpp_seq;
+    char dpp_uri[256];
+    char dpp_note[96];
+
     /* Scan cache */
     uint32_t scan_seq;
     bool scan_in_progress;
@@ -102,6 +113,12 @@ bool net_manager_get_saved_ssid(char *ssid_buf, size_t buf_len);
  * @brief Notify network manager that HTTP Web Portal is active.
  */
 void net_manager_set_web_running(bool running);
+
+/**
+ * @brief Start or stop Wi-Fi Easy Connect (DPP) Enrollee QR code onboarding.
+ */
+esp_err_t net_manager_dpp_start(void);
+esp_err_t net_manager_dpp_stop(void);
 
 #ifdef __cplusplus
 }
