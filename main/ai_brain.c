@@ -3,6 +3,7 @@
 #include "audio_engine.h"
 #include "offline_sr.h"
 #include "net_manager.h"
+#include "sys_profiler.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +15,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "nvs_flash.h"
@@ -918,6 +920,264 @@ static void call_tts_and_speak(const ai_config_t *cfg, const char *text)
     free(resp);
 }
 
+/* ==================== Single-Pass Streaming Voice Pipeline (WAV -> Chunked TLV Text + 16kHz PCM) ==================== */
+
+typedef enum {
+    STREAM_RES_FALLBACK = 0,
+    STREAM_RES_OK,
+    STREAM_RES_IGNORED,
+    STREAM_RES_BARGE_IN,
+} stream_turn_res_t;
+
+static bool http_read_exact_stream(esp_http_client_handle_t client, uint8_t *dst, size_t need, bool check_barge, bool *out_barge)
+{
+    size_t got = 0;
+    while (got < need) {
+        if (check_barge && audio_engine_consume_barge_in()) {
+            if (out_barge) *out_barge = true;
+            return false;
+        }
+        int r = esp_http_client_read(client, (char *)(dst + got), (int)(need - got));
+        if (r > 0) {
+            got += (size_t)r;
+        } else if (r == 0) {
+            return false;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+static stream_turn_res_t call_gateway_chat_stream(const ai_config_t *cfg,
+                                                  const uint8_t *wav_buf,
+                                                  size_t wav_len,
+                                                  bool is_hf,
+                                                  int64_t t0_us)
+{
+    const char *scheme = strstr(cfg->chat_url, "://");
+    if (!scheme || strstr(cfg->chat_url, ":8765/") == NULL) {
+        return STREAM_RES_FALLBACK;
+    }
+    const char *path_start = strchr(scheme + 3, '/');
+    size_t base_len = path_start ? (size_t)(path_start - cfg->chat_url) : strlen(cfg->chat_url);
+    if (base_len == 0 || base_len >= 160) return STREAM_RES_FALLBACK;
+
+    char url[240];
+    snprintf(url, sizeof(url), "%.*s/v1/audio/chat_stream?handsfree=%d",
+             (int)base_len, cfg->chat_url, is_hf ? 1 : 0);
+
+    esp_http_client_config_t hcfg = {
+        .url = url,
+        .method = HTTP_METHOD_POST,
+        .timeout_ms = 65000,
+        .buffer_size = 8192,
+        .buffer_size_tx = 8192,
+        .keep_alive_enable = false,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&hcfg);
+    if (!client) return STREAM_RES_FALLBACK;
+
+    esp_http_client_set_header(client, "Content-Type", "audio/wav");
+    if (esp_http_client_open(client, (int)wav_len) != ESP_OK) {
+        esp_http_client_cleanup(client);
+        return STREAM_RES_FALLBACK;
+    }
+
+    size_t sent = 0;
+    while (sent < wav_len) {
+        int w = esp_http_client_write(client, (const char *)(wav_buf + sent), (int)(wav_len - sent));
+        if (w <= 0) {
+            esp_http_client_close(client);
+            esp_http_client_cleanup(client);
+            return STREAM_RES_FALLBACK;
+        }
+        sent += (size_t)w;
+    }
+
+    if (esp_http_client_fetch_headers(client) < 0) {
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        return STREAM_RES_FALLBACK;
+    }
+    int status = esp_http_client_get_status_code(client);
+    if (status != 200) {
+        ESP_LOGW(TAG, "chat_stream returned HTTP %d -> fallback classic path", status);
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        return STREAM_RES_FALLBACK;
+    }
+
+    uint8_t *frame_buf = (uint8_t *)heap_caps_malloc(16384, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!frame_buf) {
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        return STREAM_RES_FALLBACK;
+    }
+
+    static uint32_t s_stream_sid_counter = 0x50340001U;
+    uint32_t stream_sid = ++s_stream_sid_counter;
+    bool audio_started = false;
+    bool barge_in = false;
+    bool ignored = false;
+    bool got_done = false;
+    char reply_acc[1024] = {0};
+    size_t reply_len = 0;
+
+    e2e_latency_t e2e;
+    memset(&e2e, 0, sizeof(e2e));
+    e2e.streaming = true;
+    snprintf(e2e.model, sizeof(e2e.model), "%.31s", active_display_model(cfg->model));
+
+    while (1) {
+        uint8_t hdr[5];
+        if (!http_read_exact_stream(client, hdr, 5, audio_started, &barge_in)) {
+            break;
+        }
+        uint8_t ftype = hdr[0];
+        uint32_t flen = (uint32_t)hdr[1] | ((uint32_t)hdr[2] << 8) |
+                        ((uint32_t)hdr[3] << 16) | ((uint32_t)hdr[4] << 24);
+        if (flen > 16383) {
+            ESP_LOGW(TAG, "chat_stream TLV frame too large (%lu)", (unsigned long)flen);
+            break;
+        }
+        if (flen > 0 && !http_read_exact_stream(client, frame_buf, flen, audio_started, &barge_in)) {
+            break;
+        }
+        frame_buf[flen] = '\0';
+
+        if (ftype == 0x01) {
+            /* META_JSON: {"prompt":"...","stt_ms":110,"action":"ok|wake|ignore"} */
+            cJSON *j = cJSON_Parse((const char *)frame_buf);
+            if (j) {
+                const cJSON *j_act = cJSON_GetObjectItem(j, "action");
+                const cJSON *j_pr  = cJSON_GetObjectItem(j, "prompt");
+                const cJSON *j_stt = cJSON_GetObjectItem(j, "stt_ms");
+                if (cJSON_IsNumber(j_stt)) e2e.stt_ms = (uint32_t)j_stt->valueint;
+                const char *act = (cJSON_IsString(j_act) && j_act->valuestring) ? j_act->valuestring : "ok";
+                if (strcmp(act, "ignore") == 0) {
+                    ignored = true;
+                    cJSON_Delete(j);
+                    break;
+                }
+                lock_ai();
+                if (cJSON_IsString(j_pr) && j_pr->valuestring[0]) {
+                    snprintf(s_st.last_prompt, sizeof(s_st.last_prompt), "%s", j_pr->valuestring);
+                    sanitize_lvgl_utf8(s_st.last_prompt);
+                }
+                s_st.last_reply[0] = '\0';
+                s_st.state = AI_STATE_THINKING;
+                snprintf(s_st.status_note, sizeof(s_st.status_note),
+                         "流式推理中 (ASR %lums)...", (unsigned long)e2e.stt_ms);
+                s_st.reply_seq++;
+                unlock_ai();
+                cJSON_Delete(j);
+            }
+        } else if (ftype == 0x02 && flen > 0) {
+            /* TEXT_DELTA: live incremental tokens on 10.1" display */
+            if (e2e.ttft_ms == 0) {
+                e2e.ttft_ms = (uint32_t)((esp_timer_get_time() - t0_us) / 1000ULL);
+            }
+            size_t room = sizeof(reply_acc) - 1 - reply_len;
+            size_t cp = (flen < room) ? flen : room;
+            if (cp > 0) {
+                memcpy(reply_acc + reply_len, frame_buf, cp);
+                reply_len += cp;
+                reply_acc[reply_len] = '\0';
+                lock_ai();
+                snprintf(s_st.last_reply, sizeof(s_st.last_reply), "%s", reply_acc);
+                sanitize_lvgl_utf8(s_st.last_reply);
+                s_st.reply_seq++;
+                unlock_ai();
+            }
+        } else if (ftype == 0x03 && flen >= 2) {
+            /* PCM_CHUNK: raw 16kHz 16-bit Mono PCM -> zero-delay RingBuffer playback! */
+            if (!audio_started) {
+                e2e.ttfa_ms = (uint32_t)((esp_timer_get_time() - t0_us) / 1000ULL);
+                if (audio_engine_tts_stream_begin(stream_sid) == ESP_OK) {
+                    audio_started = true;
+                    lock_ai();
+                    s_st.state = AI_STATE_SPEAKING;
+                    snprintf(s_st.status_note, sizeof(s_st.status_note),
+                             "流式边生边播 (首声 %lums)", (unsigned long)e2e.ttfa_ms);
+                    unlock_ai();
+                }
+            }
+            if (audio_started) {
+                if (audio_engine_tts_stream_feed(stream_sid, (const int16_t *)frame_buf, flen / 2U) != ESP_OK) {
+                    barge_in = true;
+                    break;
+                }
+            }
+        } else if (ftype == 0x04) {
+            /* DONE_JSON: final summary & timing breakdown */
+            got_done = true;
+            cJSON *j = cJSON_Parse((const char *)frame_buf);
+            if (j) {
+                const cJSON *j_rep = cJSON_GetObjectItem(j, "reply");
+                const cJSON *j_stt = cJSON_GetObjectItem(j, "stt_ms");
+                const cJSON *j_ttft = cJSON_GetObjectItem(j, "ttft_ms");
+                const cJSON *j_llm = cJSON_GetObjectItem(j, "llm_ms");
+                const cJSON *j_tts1 = cJSON_GetObjectItem(j, "tts_first_ms");
+                const cJSON *j_mod = cJSON_GetObjectItem(j, "model");
+                if (cJSON_IsNumber(j_stt))  e2e.stt_ms = (uint32_t)j_stt->valueint;
+                if (cJSON_IsNumber(j_ttft)) e2e.ttft_ms = (uint32_t)j_ttft->valueint;
+                if (cJSON_IsNumber(j_llm))  e2e.llm_ms = (uint32_t)j_llm->valueint;
+                if (cJSON_IsNumber(j_tts1)) e2e.tts_first_ms = (uint32_t)j_tts1->valueint;
+                if (cJSON_IsString(j_mod) && j_mod->valuestring[0]) {
+                    snprintf(e2e.model, sizeof(e2e.model), "%.31s", j_mod->valuestring);
+                }
+                if (cJSON_IsString(j_rep) && j_rep->valuestring[0]) {
+                    snprintf(reply_acc, sizeof(reply_acc), "%s", j_rep->valuestring);
+                }
+                cJSON_Delete(j);
+            }
+            break;
+        }
+    }
+
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+    free(frame_buf);
+
+    if (ignored) {
+        if (audio_started) audio_engine_tts_stream_finish(stream_sid, false);
+        return STREAM_RES_IGNORED;
+    }
+
+    e2e.total_ms = (uint32_t)((esp_timer_get_time() - t0_us) / 1000ULL);
+    if (e2e.ttfa_ms == 0) e2e.ttfa_ms = e2e.total_ms;
+    e2e.barge_in = barge_in;
+
+    if (audio_started) {
+        audio_engine_tts_stream_finish(stream_sid, !barge_in);
+    } else if (got_done) {
+        audio_engine_play_ai_ready();
+    }
+
+    if (!got_done && !audio_started && reply_acc[0] == '\0') {
+        return STREAM_RES_FALLBACK;
+    }
+
+    sys_profiler_record_e2e(&e2e);
+
+    lock_ai();
+    s_st.req_count++;
+    s_st.last_latency_ms = e2e.ttfa_ms;
+    s_st.live_stage[0] = '\0';
+    if (reply_acc[0]) {
+        snprintf(s_st.last_reply, sizeof(s_st.last_reply), "%s", reply_acc);
+        sanitize_lvgl_utf8(s_st.last_reply);
+    }
+    snprintf(s_st.status_note, sizeof(s_st.status_note),
+             "流式完成 首声 %lums (ASR %lu / %.24s)",
+             (unsigned long)e2e.ttfa_ms, (unsigned long)e2e.stt_ms, e2e.model);
+    s_st.reply_seq++;
+    unlock_ai();
+
+    return barge_in ? STREAM_RES_BARGE_IN : STREAM_RES_OK;
+}
+
 /* ==================== Core 0 AI Brain Worker Task ==================== */
 
 static void ai_worker_task(void *arg)
@@ -1203,6 +1463,30 @@ static void ai_worker_task(void *arg)
                 snprintf(err_msg, sizeof(err_msg), "录音时间太短，请点击语音按钮说 1-8 秒后再点停止！");
                 ok = false;
             } else if (cfg.stt_url[0] != '\0') {
+                /* FAST PATH: Single-Pass Streaming Voice Pipeline (1 HTTP chunked stream: WAV -> ASR -> Stream LLM -> Clause PCM!) */
+                if (!need_vision && strstr(cfg.chat_url, ":8765/") != NULL) {
+                    lock_ai();
+                    s_st.state = AI_STATE_TRANSCRIBING;
+                    snprintf(s_st.status_note, sizeof(s_st.status_note),
+                             is_hf ? "流式声控识别中 (%.1f秒)..." : "单次流式对话中 (%.1f秒)...",
+                             (float)dur_ms / 1000.0f);
+                    unlock_ai();
+
+                    stream_turn_res_t sr = call_gateway_chat_stream(&cfg, wav_buf, wav_len, is_hf, t0);
+                    if (sr != STREAM_RES_FALLBACK) {
+                        free(wav_buf);
+                        lock_ai();
+                        s_st.state = AI_STATE_IDLE;
+                        s_st.busy = false;
+                        if (sr == STREAM_RES_IGNORED) {
+                            snprintf(s_st.status_note, sizeof(s_st.status_note), "声控待命中（喊小P唤醒）");
+                        }
+                        unlock_ai();
+                        s_hf_cooldown_until_us = esp_timer_get_time() + (sr == STREAM_RES_BARGE_IN ? 120000LL : 450000LL);
+                        continue;
+                    }
+                }
+
                 lock_ai();
                 s_st.state = AI_STATE_TRANSCRIBING;
                 snprintf(s_st.status_note, sizeof(s_st.status_note),
@@ -1354,6 +1638,7 @@ static void ai_worker_task(void *arg)
             unlock_ai();
 
             /* Speak reply: native Omni 24kHz PCM first, otherwise Cloud TTS / chime */
+            int64_t t_tts0 = esp_timer_get_time();
             if (omni_pcm && omni_pcm_len > 256) {
                 ESP_LOGI(TAG, "Playing Omni native voice reply (%.1f KB @ 24kHz) on 8-ohm speaker!",
                          (float)omni_pcm_len / 1024.0f);
@@ -1365,6 +1650,18 @@ static void ai_worker_task(void *arg)
                 }
             } else {
                 call_tts_and_speak(&cfg, reply_buf);
+            }
+
+            {
+                e2e_latency_t e2e_c;
+                memset(&e2e_c, 0, sizeof(e2e_c));
+                e2e_c.streaming = false;
+                e2e_c.llm_ms = lat_ms;
+                e2e_c.tts_first_ms = (uint32_t)((esp_timer_get_time() - t_tts0) / 1000ULL);
+                e2e_c.ttfa_ms = lat_ms + e2e_c.tts_first_ms;
+                e2e_c.total_ms = e2e_c.ttfa_ms;
+                snprintf(e2e_c.model, sizeof(e2e_c.model), "%.31s", active_display_model(cfg.model));
+                sys_profiler_record_e2e(&e2e_c);
             }
 
             lock_ai();
@@ -1557,7 +1854,7 @@ void ai_brain_set_control_target(ai_control_target_t target)
     if (target > AI_TARGET_AUTO) target = AI_TARGET_AUTO;
     s_ctrl_target = target;
     nvs_handle_t h;
-    if (nvs_open(AI_NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
+    if (esp_ptr_internal(&h) && nvs_open(AI_NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_u8(h, "ctrl_tgt", (uint8_t)target);
         nvs_commit(h);
         nvs_close(h);
@@ -1583,7 +1880,7 @@ void ai_brain_set_engine_mode(ai_engine_mode_t mode)
     if (mode > AI_ENGINE_MUSE) mode = AI_ENGINE_XIAOP;
     s_engine_mode = mode;
     nvs_handle_t h;
-    if (nvs_open(AI_NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
+    if (esp_ptr_internal(&h) && nvs_open(AI_NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_u8(h, "eng_mode", (uint8_t)mode);
         nvs_commit(h);
         nvs_close(h);

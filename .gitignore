@@ -57,9 +57,10 @@ components/human_face_recognition/
 *.mp4
 
 # ==========================================
-# Third-Party Companion Firmware (External Repo)
+# Third-Party Companion Firmware & External SDKs
 # ==========================================
 esp32s3_nomodem/
+muse-gadget-sdk/
 
 # ==========================================
 # Python / IDE / OS Files

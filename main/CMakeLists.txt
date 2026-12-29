@@ -18,6 +18,7 @@ idf_component_register(
         screen_mirror.c
         muse_ble_relay.c
         rf_radar.c
+        sys_profiler.c
         ai_brain.c
         mascot_assets.c
     INCLUDE_DIRS "."

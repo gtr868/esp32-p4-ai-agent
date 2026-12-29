@@ -36,13 +36,15 @@ Most embedded AI demos stop at cloud voice chat. **ESP32-P4 AI Agent (P4-Jarvis 
 
 ---
 
-## Live UI & Hardware Showcase
+## Live UI & Hardware Showcase (v2.0 Direct Framebuffer Captures)
 
-| 10.1" LVGL Smart Home Dashboard | PC AI Agent Web Console (Bi-Directional Sync) |
+| 10.1" Tablet OS Desktop (8-App Launcher + Slide-to-Voice) | iOS 18 Liquid Glass Control Center (Swipe Up/Down) |
 | :---: | :---: |
-| ![10.1-inch LVGL Home UI](docs/images/ui_home.png) | ![PC Web Console](docs/images/ui_web_console.png) |
-| **Multi-Step Autonomous PC Control Agent** | **10.1" Hardware Photo · 4G LTE Passive RF Radar** |
-| ![Autonomous Agent Demo](docs/images/ui_agent_tools.jpg) | ![4G RF Radar Hardware](docs/images/hardware_rf_radar.jpg) |
+| ![10.1-inch Tablet OS Home](docs/images/ui_home.png) | ![iOS 18 Liquid Glass Control Center](docs/images/ui_control_center.png) |
+| **AIDA64 PC Performance Sub-Screen (Live RTX Telemetry)** | **FreeRTOS Dual-Core Profiler, Stack HWM & Crash Blackbox** |
+| ![AIDA64 Sub-Screen](docs/images/ui_aida64.png) | ![FreeRTOS Dual-Core Profiler](docs/images/ui_sys_profiler.png) |
+| **Proactive OS Web Console (4-Device Macros + Memory)** | **ESP32-S3 USB Host 4G LTE Passive RF Radar Lab** |
+| ![Proactive OS Web Console](docs/images/ui_proactive_web.png) | ![4G LTE RF Radar](docs/images/ui_rf_radar.png) |
 
 ---
 
@@ -107,15 +109,15 @@ Add this block to your **Claude Desktop / Cursor / Antigravity** MCP configurati
 
 ---
 
-## Measured Performance Benchmarks
+## Measured Performance Benchmarks (Hardware-Verified)
 
 | Metric | Measured Result | Engineering Details |
 | :--- | :--- | :--- |
-| **Offline Wake-Word Screening** | **~100 ms** | Local `sherpa-onnx` fast screening + 0 ms pre-cached wake greeting |
-| **Warm-Process TTS Latency** | **15 – 50 ms** | Persistent `speech_worker.py` (~**40×** faster than cold start) |
+| **End-to-End Streaming Voice TTFA** | **537 – 659 ms** | Single-request Chunked Binary TLV streaming pipeline (down from ~3.5 s serial HTTP): ASR `123–134 ms` + LLM TTFT `175–198 ms` + First-Sentence TTS `15–29 ms` |
+| **Offline Wake-Word Screening** | **~100 ms** | Local `sherpa-onnx` / on-device ESP-SR WakeNet9 + 0 ms pre-cached wake greeting |
 | **Local `xiaop-7b` Throughput** | **~50 tokens/s** | RTX 4060 Laptop (8GB) via Ollama (`Q4_K_M`, 4.7 GB), \$0 API cost |
 | **Camera Hardware ISP Preview** | **~34.6 fps** (800×640) | OV5647 2-Lane MIPI-CSI → PSRAM triple-buffer → HW ISP; JPEG encode ~13 ms |
-| **Runtime PSRAM Headroom** | **~16.5 MB free** | Out of 32 MB PSRAM with 10.1" LVGL + Wi-Fi 6 + Camera + Audio active |
+| **On-Device Dual-Core Telemetry** | **32 FreeRTOS Tasks** | Live Core 0 / Core 1 CPU load, per-task Stack HWM, internal SRAM fragmentation & Crash Blackbox (`sys_profiler.c`) |
 
 ---
 
@@ -195,7 +197,8 @@ esp32-p4-ai-agent/
 │   ├── proactive_os.c          # Presence guard, AIDA64 telemetry sub-screen, scenes & Pomodoro
 │   ├── face_who.cpp            # On-device ESP-WHO / ESP-DL PIE SIMD face detection & recognition
 │   ├── offline_sr.c            # On-device ESP-SR WakeNet9 + MultiNet7 offline voice commands
-│   ├── mcp_server.c            # Native on-device Xiaozhi-compatible JSON-RPC 2.0 MCP server
+│   ├── sys_profiler.c          # FreeRTOS dual-core CPU load, Stack HWM, E2E latency & crash blackbox
+│   ├── mcp_server.c            # Native on-device Xiaozhi-compatible JSON-RPC 2.0 MCP server (20 tools)
 │   └── ai_brain.c / camera_engine.c / audio_engine.c / net_manager.c / web_portal.c / rf_radar.c
 ├── components/                 # Instructions for official Espressif AI components (esp-dl / esp-sr / face)
 ├── spiffs_data/                # Drop open-source CJK TTF here as zh.ttf for LVGL TinyTTF
@@ -218,8 +221,8 @@ esp32-p4-ai-agent/
 
 - [x] **v1.0**: Full ESP32-P4 10.1" LVGL hub, OV5647 HW ISP, ES8311 audio, PC Agent Gateway, Qwen2.5-7B LoRA (SFT + DPO), prebuilt merged binary
 - [x] **v1.1**: Standard MCP Hardware Server (`mcp_server.py`), Zero-Hardware `--demo` Simulator (`demo_board.py`), ESP Web Tools Flasher, CI unit tests
-- [x] **v2.0 (Active)**: Tablet-grade iOS Liquid Glass OS (`ui_tablet_os.c`), 2D PPA + ThorVG Lottie + TinyTTF, Proactive AI OS + AIDA64 PC telemetry sub-screen (`proactive_os.c/.py`), on-device ESP-WHO face recognition (`face_who.cpp`), ESP-SR WakeNet9 + MultiNet7 offline voice (`offline_sr.c`), native on-device MCP (`main/mcp_server.c`), and Wi-Fi DPP QR onboarding
-- [ ] **v2.1**: Internal SRAM polish for `v2.0` prebuilt single-file release binary + multi-resolution board profiles (4.3" / 7" / 10.1") + Web Console OTA updates
+- [x] **v2.0**: Tablet-grade iOS 18 Liquid Glass OS (`ui_tablet_os.c`, swipe-up close + slide-to-voice capsule), 2D PPA + ThorVG Lottie + TinyTTF, **Single-Request Streaming Voice Pipeline (537–659 ms TTFA)**, **FreeRTOS Dual-Core Profiler & Crash Blackbox (`sys_profiler.c`)**, Proactive AI OS + AIDA64 sub-screen (`proactive_os.c/.py`), on-device ESP-WHO face recognition (`face_who.cpp`), ESP-SR WakeNet9 + MultiNet7 (`offline_sr.c`), native on-device MCP (20 tools), and verified ESP32-S3 4G RF Radar
+- [ ] **v2.1**: Multi-resolution board profiles (4.3" / 7" / 10.1") + Web Console OTA firmware updates
 
 ---
 

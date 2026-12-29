@@ -2,9 +2,17 @@
 
 All notable changes to **ESP32-P4 AI Agent (P4-Jarvis)** are documented in this file.
 
-## [v2.0.0-dev] - 2026-12-28
+## [v2.0.0] - 2026-12-29
 
-### Added
+### Added & Verified on Hardware
+* **Single-Request Streaming Voice Pipeline (`main/ai_brain.c`, `main/audio_engine.c`, `pc_ai_gateway/server.py`)**:
+  * End-to-end Chunked Binary TLV streaming synthesis & playback, slashing end-to-end TTFA from ~3.5 s down to **537 – 659 ms** on RTX 4060 (ASR `123–134 ms` + LLM TTFT `175–198 ms` + first-sentence TTS `15–29 ms`).
+* **FreeRTOS Dual-Core Profiler & Crash Blackbox (`main/sys_profiler.c/.h`, `main/ui_tablet_os.c`, `pc_ai_gateway/index.html`)**:
+  * Real-time Core 0 / Core 1 CPU load, per-task Stack HWM, internal SRAM fragmentation, E2E voice latency breakdown, and persistent boot/reset/WDT crash blackbox synced to both the 10.1" display and Web Console.
+* **Flagship UI/UX Polish & Verified ESP32-S3 4G RF Radar (`main/main.c`, `main/ui_tablet_os.c`, `main/rf_radar.c`)**:
+  * Physical slide-to-unlock hands-free voice capsule (68% snap threshold), 5× faster touch/modal response, swipe-up close gesture for iOS 18 Liquid Glass Control Center, polished sleep theme colors, and auto `DTR=1|RTS=1` USB handshake + wrong-port guard for ESP32-S3 NoModem (`selftest: 30 cells, 0 wrong`).
+* **Direct Framebuffer v2.0 UI Showcase (`docs/images/`)**:
+  * Replaced camera-glare photos with crystal-clear direct framebuffer captures (`ui_home.png`, `ui_control_center.png`, `ui_aida64.png`, `ui_sys_profiler.png`, `ui_proactive_web.png`, `ui_rf_radar.png`).
 * **Tablet-Grade iOS Liquid Glass OS (`main/ui_tablet_os.c`, `main/ui_proactive_views.c`, `main/ui_theme.c`, `main/lottie_assets.h`)**:
   * 2-page iOS Liquid Glass Control Center (swipe up/down), Day Pearl-White ↔ Night Dark-Glass themes, StandBy ambient clock, ESP32-P4 2D PPA acceleration, ThorVG + Lottie voice halo, and LVGL 9.6 TinyTTF vector Chinese font support.
 * **Proactive AI OS (`main/proactive_os.c/.h`, `pc_ai_gateway/proactive_os.py`)**:

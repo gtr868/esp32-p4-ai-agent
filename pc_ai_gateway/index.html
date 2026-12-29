@@ -357,8 +357,8 @@ button{font-family:inherit;cursor:pointer}
 .btn-purple:hover{background:#ede9fe;border-color:#c4b5fd;color:#5b21b6}
 .btn-soft{background:#f4f6fb;border-color:#dce2ef;color:#334155}
 .btn-soft:hover{background:#e9eef8;border-color:#cbd5e1;color:#0f172a}
-.btn-dark{background:#0f172a;border-color:#38bdf8;color:#38bdf8}
-.btn-dark:hover{background:#1e293b;color:#7dd3fc}
+.btn-dark{background:#e0f2fe;border-color:#7dd3fc;color:#0369a1}
+.btn-dark:hover{background:#bae6fd;border-color:#38bdf8;color:#0c4a6e}
 .btn-red{background:#fff1f3;border-color:#ffd4dc;color:#e11d48}
 .btn-plum{background:var(--plum);border-color:var(--plum);color:#fff}
 .kv-box{background:#f8f9fd;border:1px solid #eceff6;border-radius:16px;padding:10px 14px;display:flex;flex-direction:column;gap:6px}
@@ -1032,6 +1032,73 @@ textarea{min-height:84px;resize:vertical}
         <div id="proWatchList" style="display:flex;flex-direction:column;gap:6px;max-height:115px;overflow:auto;margin-bottom:8px"></div>
         <div id="proEventLog" style="font-size:12px;color:var(--ink2);background:#f8f9fd;border:1px solid var(--line);border-radius:12px;padding:8px 10px;max-height:105px;overflow:auto;line-height:1.5"></div>
       </div>
+
+      <!-- Card 5: FreeRTOS Dual-Core Profiler, E2E Streaming Latency & Crash Blackbox -->
+      <div class="card" style="grid-column:1 / -1">
+        <div class="card-hdr">
+          <div>
+            <h2 class="card-title">⚡ FreeRTOS 双核剖析 · 全链路流式 E2E 时延 &amp; 崩溃黑匣子（春招工程演示台）</h2>
+            <div class="card-sub">单次流式语音管线（WAV → 本地 SenseVoice → 流式 LLM → 分句 PCM 边收边播）+ 实时 Core0/Core1 负载与任务栈高水位线</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary" id="btnRunBench" onclick="runE2EBenchmark()">⚡ 跑一次端到端流式压测</button>
+            <button class="btn btn-soft" onclick="pollProfiler()">🔄 刷新剖析数据</button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1.1fr 1.1fr 1fr;gap:14px;margin-top:10px">
+          <!-- Sub 1: Dual-Core CPU & Memory Fragmentation + Crash Blackbox -->
+          <div class="kv-box" style="padding:12px">
+            <div style="font-size:13px;font-weight:700;color:#ec3b83;margin-bottom:8px">🖥️ ESP32-P4 双核负载 &amp; 崩溃黑匣子</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+              <div style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center">
+                <div style="font-size:11px;color:var(--ink3)">Core 0 (音频/AI/CSI/网)</div>
+                <div id="profC0" style="font-size:22px;font-weight:800;color:#0284c7">--%</div>
+              </div>
+              <div style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center">
+                <div style="font-size:11px;color:var(--ink3)">Core 1 (LVGL/触控)</div>
+                <div id="profC1" style="font-size:22px;font-weight:800;color:#7c3aed">--%</div>
+              </div>
+            </div>
+            <div class="kv"><span class="k">片内 DMA SRAM</span><span class="v" id="profIram">-- KB</span></div>
+            <div class="kv"><span class="k">外部 Hexa-PSRAM</span><span class="v" id="profPsram">-- MB</span></div>
+            <div class="kv"><span class="k">黑匣子复位记录</span><span class="v" id="profBlackbox">等待开发板上线</span></div>
+          </div>
+
+          <!-- Sub 2: E2E Streaming Voice Latency Breakdown -->
+          <div class="kv-box" style="padding:12px">
+            <div style="font-size:13px;font-weight:700;color:#14804a;margin-bottom:8px">🚀 端到端语音交互时延拆解 (E2E)</div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px;text-align:center">
+              <div style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px">
+                <div style="font-size:10px;color:var(--ink3)">本地 ASR</div>
+                <div id="profSttMs" style="font-size:16px;font-weight:800;color:#0284c7">--ms</div>
+              </div>
+              <div style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px">
+                <div style="font-size:10px;color:var(--ink3)">LLM 首字</div>
+                <div id="profTtftMs" style="font-size:16px;font-weight:800;color:#7c3aed">--ms</div>
+              </div>
+              <div style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px">
+                <div style="font-size:10px;color:var(--ink3)">首句 TTS</div>
+                <div id="profTts1Ms" style="font-size:16px;font-weight:800;color:#d97706">--ms</div>
+              </div>
+              <div style="background:#edfbf2;border:1px solid #86efac;border-radius:10px;padding:6px">
+                <div style="font-size:10px;color:#14804a">首声 TTFA</div>
+                <div id="profTtfaMs" style="font-size:16px;font-weight:800;color:#14804a">--ms</div>
+              </div>
+            </div>
+            <div id="profE2eBar" style="height:12px;border-radius:999px;background:#e2e8f0;overflow:hidden;display:flex;margin-bottom:8px"></div>
+            <div id="profE2eLog" style="font-size:12px;color:var(--ink2);line-height:1.45;max-height:76px;overflow:auto">点击右上角【跑一次端到端流式压测】或直接对小P说话即可实时采样</div>
+          </div>
+
+          <!-- Sub 3: FreeRTOS Top Tasks Stack High-Water Marks -->
+          <div class="kv-box" style="padding:12px">
+            <div style="font-size:13px;font-weight:700;color:#0369a1;margin-bottom:8px">🧬 FreeRTOS 核心任务栈水位线 (HWM)</div>
+            <div id="profTaskList" style="font-family:Consolas,monospace;font-size:11.5px;color:var(--ink);line-height:1.55;max-height:142px;overflow:auto">
+              等待 ESP32-P4 上线后实时读取 uxTaskGetSystemState() 任务表...
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 </div>
@@ -1547,9 +1614,73 @@ async function callBoardMcp(name, args){
   }
 }
 
-pollState(true); pollBoard(); loadMcpTools(); pollProactive();
+pollState(true); pollBoard(); loadMcpTools(); pollProactive(); pollProfiler();
 setInterval(()=>pollState(false), 2000);
-setInterval(()=>{ if(document.getElementById('tab-proactive')?.classList.contains('active')) pollProactive(); }, 2000);
+setInterval(()=>{ if(document.getElementById('tab-proactive')?.classList.contains('active')) { pollProactive(); pollProfiler(); } }, 2000);
+
+async function pollProfiler(){
+  try{
+    const r = await fetch('/api/gw/profiler');
+    const d = await r.json();
+    if(!d.ok) return;
+    const el = id => document.getElementById(id);
+    const b = d.board || {};
+    if(b.online){
+      if(el('profC0')) el('profC0').textContent = (b.core0_cpu_pct ?? 0) + '%';
+      if(el('profC1')) el('profC1').textContent = (b.core1_cpu_pct ?? 0) + '%';
+      if(el('profIram')) el('profIram').textContent = `${b.iram_free_kb} KB (最大块 ${b.iram_largest_kb}KB · 碎片 ${b.iram_frag_pct}%)`;
+      if(el('profPsram')) el('profPsram').textContent = `${(b.psram_free_kb/1024).toFixed(1)} / ${(b.psram_total_kb/1024).toFixed(1)} MB`;
+      const bb = b.blackbox || {};
+      if(el('profBlackbox')) el('profBlackbox').textContent = `启动#${bb.boot_count||1} · ${bb.reset_reason||'正常'} · 异常${bb.panic_count||0}/WDT${bb.wdt_count||0}`;
+      const tasks = b.tasks || [];
+      if(el('profTaskList')){
+        el('profTaskList').innerHTML = tasks.length
+          ? tasks.map(t => `<div style="display:flex;justify-content:space-between;border-bottom:1px dashed #e2e8f0;padding:2px 0"><span><b>${esc(t.name)}</b> (C${t.core<0?0:t.core}/P${t.prio})</span><span>CPU ${t.cpu_pct}% · 栈余 <b>${t.stack_hwm_bytes}B</b></span></div>`).join('')
+          : '采样中...';
+      }
+    } else {
+      if(el('profBlackbox')) el('profBlackbox').textContent = '开发板暂离线（插板烧录后自动实时同步）';
+    }
+    const g = d.gateway_e2e || {};
+    const latest = (g.recent && g.recent.length) ? g.recent[g.recent.length - 1] : (b.last_e2e && b.last_e2e.seq ? b.last_e2e : null);
+    if(latest){
+      const stt = latest.stt_ms || 0, ttft = latest.ttft_ms || 0, tts1 = latest.tts_first_ms || 0, ttfa = latest.ttfa_ms || (stt+ttft+tts1);
+      if(el('profSttMs')) el('profSttMs').textContent = stt + 'ms';
+      if(el('profTtftMs')) el('profTtftMs').textContent = ttft + 'ms';
+      if(el('profTts1Ms')) el('profTts1Ms').textContent = tts1 + 'ms';
+      if(el('profTtfaMs')) el('profTtfaMs').textContent = ttfa + 'ms';
+      const sum = Math.max(1, stt + ttft + tts1);
+      if(el('profE2eBar')){
+        el('profE2eBar').innerHTML =
+          `<div style="width:${(stt*100/sum).toFixed(1)}%;background:#0284c7" title="ASR ${stt}ms"></div>`+
+          `<div style="width:${(ttft*100/sum).toFixed(1)}%;background:#7c3aed" title="LLM首字 ${ttft}ms"></div>`+
+          `<div style="width:${(tts1*100/sum).toFixed(1)}%;background:#10b981" title="首句TTS ${tts1}ms"></div>`;
+      }
+      if(el('profE2eLog')){
+        const rows = (g.recent||[]).slice(-3).reverse().map(x =>
+          `<div>[${esc(x.ts||'')}] <b>${esc(x.mode||'STREAM')}</b> 首声 <b style="color:#14804a">${x.ttfa_ms}ms</b> (ASR ${x.stt_ms} + TTFT ${x.ttft_ms} + TTS1 ${x.tts_first_ms}) · ${esc((x.reply||'').slice(0,26))}</div>`
+        ).join('');
+        el('profE2eLog').innerHTML = rows || `均值 TTFA: ${g.avg_ttfa_ms||ttfa}ms`;
+      }
+    }
+  }catch(e){}
+}
+
+async function runE2EBenchmark(){
+  const btn = document.getElementById('btnRunBench');
+  if(btn){ btn.disabled = true; btn.textContent = '⏳ 正在实测流式全链路...'; }
+  try{
+    const r = await fetch('/api/gw/benchmark', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+    const d = await r.json();
+    if(d.ok){
+      toast(`⚡ 流式压测完成！首声 TTFA=${d.ttfa_ms}ms (ASR ${d.stt_ms}ms + TTFT ${d.ttft_ms}ms + TTS1 ${d.tts_first_ms}ms)`);
+      pollProfiler();
+    } else {
+      toast('❌ 压测失败: ' + (d.error||'未知错误'));
+    }
+  }catch(e){ toast('❌ 压测请求异常'); }
+  finally{ if(btn){ btn.disabled = false; btn.textContent = '⚡ 跑一次端到端流式压测'; } }
+}
 
 async function pollProactive(){
   try{

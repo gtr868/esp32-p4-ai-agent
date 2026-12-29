@@ -27,6 +27,7 @@
 #include "ai_brain.h"
 #include "muse_ble_relay.h"
 #include "rf_radar.h"
+#include "sys_profiler.h"
 #include "mascot_assets.h"
 #include "ui_theme.h"
 #include "ui_tablet_os.h"
@@ -160,8 +161,11 @@ static lv_obj_t *g_home_engine_lbl = NULL;
 static lv_obj_t *g_home_target_btn = NULL;
 static lv_obj_t *g_home_target_lbl = NULL;
 static lv_obj_t *g_home_hf_btn = NULL;
+static lv_obj_t *g_home_hf_fill = NULL;
 static lv_obj_t *g_home_hf_knob = NULL;
 static lv_obj_t *g_home_hf_lbl = NULL;
+static bool      g_hf_dragging = false;
+static int32_t   g_hf_drag_pct = 0;
 static lv_obj_t *g_brand_mascot_img = NULL;
 static lv_obj_t *g_hero_mascot_img = NULL;
 static lv_obj_t *g_hero_mascot_pill = NULL;
@@ -763,6 +767,12 @@ static void rf_lte_clear_cb(lv_event_t *e)
     rf_radar_lte_clear();
 }
 
+static void rf_lte_stop_cb(lv_event_t *e)
+{
+    (void)e;
+    rf_radar_lte_stop_scan();
+}
+
 static void ai_see_describe_cb(lv_event_t *e)
 {
     (void)e;
@@ -789,6 +799,119 @@ static void ai_handsfree_btn_cb(lv_event_t *e)
     (void)e;
     hide_ai_keyboard();
     ai_brain_set_handsfree(!ai_brain_get_handsfree());
+}
+
+/* Smooth visual layout helper for the iOS/Aima Slide-to-Enable / Tap-to-Disable Hands-Free Capsule */
+#define HF_TRACK_W    414
+#define HF_TRACK_H    54
+#define HF_KNOB_SZ    44
+#define HF_PAD        5
+#define HF_MAX_TRAVEL (HF_TRACK_W - HF_KNOB_SZ - HF_PAD * 2)
+
+static void hf_apply_visual(bool hf_on, int32_t pct, bool dragging)
+{
+    if (!g_home_hf_btn || !g_home_hf_knob || !g_home_hf_lbl) return;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    int32_t kx = HF_PAD + (HF_MAX_TRAVEL * pct) / 100;
+    lv_obj_set_pos(g_home_hf_knob, kx, (HF_TRACK_H - HF_KNOB_SZ) / 2);
+
+    if (g_home_hf_fill) {
+        int32_t fw = kx + HF_KNOB_SZ + 2;
+        if (fw < HF_KNOB_SZ + HF_PAD) fw = HF_KNOB_SZ + HF_PAD;
+        if (fw > HF_TRACK_W) fw = HF_TRACK_W;
+        lv_obj_set_size(g_home_hf_fill, fw, HF_TRACK_H - 2);
+        if (hf_on) {
+            lv_obj_set_style_bg_color(g_home_hf_fill, lv_color_hex(0xFCE7F3), 0);
+            lv_obj_set_style_bg_opa(g_home_hf_fill, LV_OPA_COVER, 0);
+        } else if (dragging && pct > 4) {
+            lv_obj_set_style_bg_color(g_home_hf_fill, lv_color_hex(pct >= 68 ? 0xFBCFE8 : 0xEDE9FE), 0);
+            lv_obj_set_style_bg_opa(g_home_hf_fill, LV_OPA_COVER, 0);
+        } else {
+            lv_obj_set_style_bg_opa(g_home_hf_fill, LV_OPA_TRANSP, 0);
+        }
+    }
+
+    if (hf_on) {
+        lv_obj_set_style_bg_color(g_home_hf_btn, lv_color_hex(0xFFF0F6), 0);
+        lv_obj_set_style_border_color(g_home_hf_btn, lv_color_hex(0xEC3B83), 0);
+        lv_obj_set_style_bg_color(g_home_hf_knob, lv_color_hex(0xEC3B83), 0);
+        lv_label_set_text(g_home_hf_lbl, "免按键声控已开启 · 点击关闭");
+        lv_obj_set_style_text_color(g_home_hf_lbl, lv_color_hex(0xBE185D), 0);
+        lv_obj_align(g_home_hf_lbl, LV_ALIGN_CENTER, -20, 0);
+    } else {
+        lv_obj_set_style_bg_color(g_home_hf_btn, lv_color_hex(0xF3F5FB), 0);
+        lv_obj_set_style_border_color(g_home_hf_btn, lv_color_hex(dragging && pct >= 68 ? 0xEC3B83 : 0xDDD6FE), 0);
+        lv_obj_set_style_bg_color(g_home_hf_knob, lv_color_hex(dragging && pct >= 68 ? 0xEC3B83 : 0x6D28D9), 0);
+        lv_label_set_text(g_home_hf_lbl, (dragging && pct >= 68) ? "松手立即开启免按键声控" : "右滑开启免按键声控  >>>");
+        lv_obj_set_style_text_color(g_home_hf_lbl, lv_color_hex(dragging && pct >= 68 ? 0xBE185D : 0x4C1D95), 0);
+        lv_obj_align(g_home_hf_lbl, LV_ALIGN_CENTER, 20, 0);
+    }
+}
+
+static void hf_spring_anim_cb(void *var, int32_t v)
+{
+    (void)var;
+    hf_apply_visual(false, v, v > 4);
+}
+
+static void home_hf_slider_event_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    bool hf_on = ai_brain_get_handsfree();
+
+    if (code == LV_EVENT_PRESSED) {
+        hide_ai_keyboard();
+        lv_anim_delete(g_home_hf_knob, hf_spring_anim_cb);
+        if (!hf_on) {
+            g_hf_dragging = true;
+            g_hf_drag_pct = 0;
+        }
+    } else if (code == LV_EVENT_PRESSING) {
+        if (!hf_on && g_hf_dragging) {
+            lv_indev_t *indev = lv_indev_active();
+            if (indev) {
+                lv_point_t pt;
+                lv_indev_get_point(indev, &pt);
+                lv_area_t area;
+                lv_obj_get_coords(g_home_hf_btn, &area);
+                int32_t rel = pt.x - area.x1 - HF_PAD - (HF_KNOB_SZ / 2);
+                int32_t pct = (rel * 100) / HF_MAX_TRAVEL;
+                if (pct < 0) pct = 0;
+                if (pct > 100) pct = 100;
+                if (pct != g_hf_drag_pct) {
+                    g_hf_drag_pct = pct;
+                    hf_apply_visual(false, pct, true);
+                }
+            }
+        }
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+        if (hf_on) {
+            /* Active state: single tap anywhere on the capsule turns Hands-Free OFF */
+            g_hf_dragging = false;
+            ai_brain_set_handsfree(false);
+            hf_apply_visual(false, 0, false);
+        } else if (g_hf_dragging) {
+            g_hf_dragging = false;
+            if (g_hf_drag_pct >= 68) {
+                /* Reached unlock threshold -> snap right & enable Hands-Free! */
+                g_hf_drag_pct = 100;
+                ai_brain_set_handsfree(true);
+                hf_apply_visual(true, 100, false);
+            } else {
+                /* Released early -> snappy spring-back to left */
+                lv_anim_t a;
+                lv_anim_init(&a);
+                lv_anim_set_var(&a, g_home_hf_knob);
+                lv_anim_set_values(&a, g_hf_drag_pct, 0);
+                lv_anim_set_duration(&a, 140);
+                lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+                lv_anim_set_exec_cb(&a, hf_spring_anim_cb);
+                lv_anim_start(&a);
+                g_hf_drag_pct = 0;
+            }
+        }
+    }
 }
 
 static void ai_target_btn_cb(lv_event_t *e)
@@ -1189,15 +1312,15 @@ static void ui_tick_timer_cb(lv_timer_t *t)
         have_ast = true;
     }
 
-    if (!any_modal_open) {
-        /* Gentle breathing float animation on the 192x192 3D Plush Hero Mascot (Muse / Stitch) */
+    if (!any_modal_open && g_state == JARVIS_LISTEN) {
+        /* Gentle bounce ONLY while actively listening (keeps IDLE desktop 0% CPU -> ultra snappy!) */
         if (g_hero_mascot_img) {
             static int32_t s_prev_float_y = -999;
-            static const int32_t bob[8] = { 2, 0, -2, -3, -2, 0, 2, 3 };
-            uint32_t ph = (now_ms / 320U) % 8U;
+            static const int32_t bob[4] = { 0, -4, -2, 2 };
+            uint32_t ph = (now_ms / 240U) % 4U;
             int32_t fy = bob[ph];
-            if (g_state == JARVIS_LISTEN && have_ast && ast.ready && ast.mic_level > 12) {
-                fy -= 4;
+            if (have_ast && ast.ready && ast.mic_level > 12) {
+                fy -= 3;
             }
             if (fy != s_prev_float_y) {
                 s_prev_float_y = fy;
@@ -1727,15 +1850,8 @@ static void ui_tick_timer_cb(lv_timer_t *t)
                     lv_obj_set_style_border_color(g_ai_hf_btn, lv_color_hex(hf_on ? 0xEC3B83 : 0xDCE2EF), 0);
                     lv_obj_set_style_text_color(g_ai_hf_lbl, lv_color_hex(hf_on ? 0xFFFFFF : 0x5D6578), 0);
                 }
-                if (g_home_hf_btn && g_home_hf_lbl) {
-                    lv_label_set_text(g_home_hf_lbl, hf_on ? "声控运行中 · 点关闭" : "开启免按键声控");
-                    lv_obj_set_style_bg_color(g_home_hf_btn, lv_color_hex(hf_on ? 0xFFF0F6 : 0xF1F3F8), 0);
-                    lv_obj_set_style_border_width(g_home_hf_btn, hf_on ? 1 : 0, 0);
-                    lv_obj_set_style_border_color(g_home_hf_btn, lv_color_hex(0xEC3B83), 0);
-                    lv_obj_set_style_text_color(g_home_hf_lbl, lv_color_hex(hf_on ? 0xBE185D : 0x1B1F2E), 0);
-                    if (g_home_hf_knob) {
-                        lv_obj_set_style_bg_color(g_home_hf_knob, lv_color_hex(hf_on ? 0xEC3B83 : 0x7C6B98), 0);
-                    }
+                if (!g_hf_dragging) {
+                    hf_apply_visual(hf_on, hf_on ? 100 : 0, false);
                 }
             }
 
@@ -2157,24 +2273,30 @@ static void ui_tick_timer_cb(lv_timer_t *t)
             if (lte.update_seq != g_rf_last_lte_seq) {
                 g_rf_last_lte_seq = lte.update_seq;
                 if (g_rf_lte_status_lbl) {
-                    char sline[220];
-                    snprintf(sline, sizeof(sline), "[%s] %s",
-                             lte.usb_connected ? "USB 已直连 ESP32-S3"
-                                               : (lte.demo_mode ? "演示预览模式" : "等待接入 ESP32-S3"),
-                             lte.status_note);
+                    char sline[240];
+                    if (lte.usb_connected && lte.wrong_port_warn) {
+                        snprintf(sline, sizeof(sline), "[插错口!] %s", lte.status_note);
+                    } else if (lte.usb_connected) {
+                        snprintf(sline, sizeof(sline), "[S3已连 收%luB/发%luB] %s",
+                                 (unsigned long)lte.rx_bytes, (unsigned long)lte.tx_bytes, lte.status_note);
+                    } else {
+                        snprintf(sline, sizeof(sline), "[%s] %s",
+                                 lte.demo_mode ? "演示预览模式" : "等待接入 ESP32-S3", lte.status_note);
+                    }
                     lv_label_set_text(g_rf_lte_status_lbl, sline);
                     lv_obj_set_style_text_color(g_rf_lte_status_lbl,
-                                                lv_color_hex(lte.usb_connected ? 0x14804A
-                                                                               : (lte.demo_mode ? 0xB45309 : 0x6D28D9)),
+                                                lv_color_hex(lte.wrong_port_warn ? 0xE11D48
+                                                                                 : (lte.usb_connected ? 0x14804A
+                                                                                                      : (lte.demo_mode ? 0xB45309 : 0x6D28D9))),
                                                 0);
                 }
                 if (g_rf_lte_cells_lbl) {
                     static EXT_RAM_BSS_ATTR char clist[1280];
                     if (lte.cell_count == 0) {
                         snprintf(clist, sizeof(clist),
-                                 "尚未捕获 4G LTE 基站数据。\n"
-                                 "1) 将刷好 NoModem (cell_scan) 的 ESP32-S3 插到开发板 USB 2/3/4 号口，点上方频段键即可实测。\n"
-                                 "2) 还没收到 ESP32-S3 时，可先点【演示预览】体验 4G 基站频段/PCI/运营商解析效果！");
+                                 "什么是 NoModem 4G 雷达？无 SIM 卡/无 4G 模组，直接把 ESP32-S3 当软件无线电(SDR)被动解码周围真实 4G 基站！\n"
+                                 "1) 立刻看效果: 先点【射频自检】或【实测底噪】，1~2 秒在下方黑窗看到实时 RF 功率(dBFS)和硬件自检结果。\n"
+                                 "2) 扫真实 4G 基站: 点【B3 1800M】或【B1 2100M】(约 20~35 秒)，靠窗边信号最强；也可点【演示预览】看解析样式。");
                     } else {
                         size_t pos = 0;
                         pos += (size_t)snprintf(clist + pos, sizeof(clist) - pos,
@@ -2285,10 +2407,25 @@ static void osr_open_dpp_cb(void)
 static void dpp_open_btn_cb(lv_event_t *e)
 {
     (void)e;
-    net_manager_dpp_start();
-    if (g_dpp_note_lbl) {
-        lv_label_set_text(g_dpp_note_lbl, "正在生成 Wi-Fi Easy Connect (DPP) 二维码...");
+    char ip[24] = {0};
+    if (net_manager_get_active_ip(ip, sizeof(ip))) {
+        char url[64];
+        snprintf(url, sizeof(url), "http://%s/", ip);
+#if CONFIG_LV_USE_QRCODE
+        if (g_dpp_qr) {
+            lv_qrcode_update(g_dpp_qr, url, (uint32_t)strlen(url));
+            lv_obj_remove_flag(g_dpp_qr, LV_OBJ_FLAG_HIDDEN);
+        }
+#endif
+        if (g_dpp_note_lbl) {
+            char note[180];
+            snprintf(note, sizeof(note), "手机扫码直达小P网页配网与全能中控台\nhttp://%s（连同一Wi-Fi即可手机换网/控屏）", ip);
+            lv_label_set_text(g_dpp_note_lbl, note);
+        }
+    } else if (g_dpp_note_lbl) {
+        lv_label_set_text(g_dpp_note_lbl, "正在生成扫码配网二维码...");
     }
+    net_manager_dpp_start();
     ui_anim_modal_open(g_dpp_modal);
 }
 
@@ -2297,6 +2434,15 @@ static void dpp_close_btn_cb(lv_event_t *e)
     (void)e;
     net_manager_dpp_stop();
     ui_anim_modal_close(g_dpp_modal);
+}
+
+static void dpp_goto_wifi_cb(lv_event_t *e)
+{
+    (void)e;
+    net_manager_dpp_stop();
+    ui_anim_modal_close(g_dpp_modal);
+    open_net_modal_cb(NULL);
+    net_manager_request_scan();
 }
 
 static void build_dpp_modal(lv_obj_t *scr)
@@ -2313,7 +2459,7 @@ static void build_dpp_modal(lv_obj_t *scr)
     lv_obj_add_flag(g_dpp_modal, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t *card = lv_obj_create(g_dpp_modal);
-    lv_obj_set_size(card, 560, 490);
+    lv_obj_set_size(card, 580, 520);
     lv_obj_center(card);
     lv_obj_set_style_bg_color(card, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_border_width(card, 2, 0);
@@ -2324,32 +2470,59 @@ static void build_dpp_modal(lv_obj_t *scr)
     lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *ttl = lv_label_create(card);
-    lv_label_set_text(ttl, "Wi-Fi Easy Connect 扫码配网 (DPP)");
-    lv_obj_set_style_text_font(ttl, ui_font_20(), 0);
+    lv_label_set_text(ttl, "手机扫码配网 & 快捷智控");
+    lv_obj_set_style_text_font(ttl, ui_font_24(), 0);
     lv_obj_set_style_text_color(ttl, lv_color_hex(0x1B1F2E), 0);
-    lv_obj_align(ttl, LV_ALIGN_TOP_MID, 0, 4);
+    lv_obj_align(ttl, LV_ALIGN_TOP_MID, 0, 0);
+
+    /* Crisp white quiet-zone frame around the QR code for instant phone scanning */
+    lv_obj_t *qr_frame = lv_obj_create(card);
+    lv_obj_set_size(qr_frame, 260, 260);
+    lv_obj_align(qr_frame, LV_ALIGN_CENTER, 0, -24);
+    lv_obj_set_style_radius(qr_frame, 22, 0);
+    lv_obj_set_style_bg_color(qr_frame, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_width(qr_frame, 2, 0);
+    lv_obj_set_style_border_color(qr_frame, lv_color_hex(0xE0F2FE), 0);
+    lv_obj_set_style_pad_all(qr_frame, 12, 0);
+    lv_obj_set_style_shadow_width(qr_frame, 0, 0);
+    lv_obj_remove_flag(qr_frame, LV_OBJ_FLAG_SCROLLABLE);
 
 #if CONFIG_LV_USE_QRCODE
-    g_dpp_qr = lv_qrcode_create(card);
-    lv_qrcode_set_size(g_dpp_qr, 232);
+    g_dpp_qr = lv_qrcode_create(qr_frame);
+    lv_qrcode_set_size(g_dpp_qr, 230);
     lv_qrcode_set_dark_color(g_dpp_qr, lv_color_hex(0x1B1F2E));
     lv_qrcode_set_light_color(g_dpp_qr, lv_color_hex(0xFFFFFF));
-    lv_obj_align(g_dpp_qr, LV_ALIGN_CENTER, 0, -14);
+    lv_obj_center(g_dpp_qr);
     lv_obj_add_flag(g_dpp_qr, LV_OBJ_FLAG_HIDDEN);
 #endif
 
     g_dpp_note_lbl = lv_label_create(card);
-    lv_obj_set_width(g_dpp_note_lbl, 500);
+    lv_obj_set_width(g_dpp_note_lbl, 520);
     lv_label_set_long_mode(g_dpp_note_lbl, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(g_dpp_note_lbl, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(g_dpp_note_lbl, "正在生成 DPP 配网二维码...");
-    lv_obj_set_style_text_font(g_dpp_note_lbl, ui_font_20(), 0);
+    lv_label_set_text(g_dpp_note_lbl, "正在生成扫码配网二维码...");
+    lv_obj_set_style_text_font(g_dpp_note_lbl, ui_font_16(), 0);
     lv_obj_set_style_text_color(g_dpp_note_lbl, lv_color_hex(0x0369A1), 0);
     lv_obj_align(g_dpp_note_lbl, LV_ALIGN_BOTTOM_MID, 0, -64);
 
+    lv_obj_t *wbtn = lv_button_create(card);
+    lv_obj_set_size(wbtn, 186, 46);
+    lv_obj_align(wbtn, LV_ALIGN_BOTTOM_MID, -104, 0);
+    lv_obj_set_style_radius(wbtn, 23, 0);
+    lv_obj_set_style_bg_color(wbtn, lv_color_hex(0xE0F2FE), 0);
+    lv_obj_set_style_border_width(wbtn, 1, 0);
+    lv_obj_set_style_border_color(wbtn, lv_color_hex(0x7DD3FC), 0);
+    lv_obj_set_style_shadow_width(wbtn, 0, 0);
+    lv_obj_add_event_cb(wbtn, dpp_goto_wifi_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *wl = lv_label_create(wbtn);
+    lv_label_set_text(wl, "扫描周围 Wi-Fi");
+    lv_obj_set_style_text_font(wl, ui_font_20(), 0);
+    lv_obj_set_style_text_color(wl, lv_color_hex(0x0284C7), 0);
+    lv_obj_center(wl);
+
     lv_obj_t *cbtn = lv_button_create(card);
-    lv_obj_set_size(cbtn, 180, 46);
-    lv_obj_align(cbtn, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_size(cbtn, 186, 46);
+    lv_obj_align(cbtn, LV_ALIGN_BOTTOM_MID, 104, 0);
     lv_obj_set_style_radius(cbtn, 23, 0);
     lv_obj_set_style_bg_color(cbtn, lv_color_hex(0xFFF1F3), 0);
     lv_obj_set_style_border_width(cbtn, 1, 0);
@@ -2357,7 +2530,7 @@ static void build_dpp_modal(lv_obj_t *scr)
     lv_obj_set_style_shadow_width(cbtn, 0, 0);
     lv_obj_add_event_cb(cbtn, dpp_close_btn_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *cl = lv_label_create(cbtn);
-    lv_label_set_text(cl, "关闭配网");
+    lv_label_set_text(cl, "关闭窗口");
     lv_obj_set_style_text_font(cl, ui_font_20(), 0);
     lv_obj_set_style_text_color(cl, lv_color_hex(0xE11D48), 0);
     lv_obj_center(cl);
@@ -2856,8 +3029,8 @@ static void build_vision_modal(lv_obj_t *scr)
     g_vision_modal = lv_obj_create(scr);
     lv_obj_set_size(g_vision_modal, lv_pct(100), lv_pct(100));
     lv_obj_center(g_vision_modal);
-    lv_obj_set_style_bg_color(g_vision_modal, lv_color_hex(0x1B1F2E), 0);
-    lv_obj_set_style_bg_opa(g_vision_modal, LV_OPA_40, 0);
+    lv_obj_set_style_bg_color(g_vision_modal, lv_color_hex(0xEAEFF8), 0);
+    lv_obj_set_style_bg_opa(g_vision_modal, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(g_vision_modal, 0, 0);
     lv_obj_set_style_radius(g_vision_modal, 0, 0);
     lv_obj_set_style_pad_all(g_vision_modal, 0, 0);
@@ -3687,14 +3860,14 @@ static void build_rf_modal(lv_obj_t *scr)
     lv_obj_set_flex_align(lte_cmds, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(lte_cmds, LV_OBJ_FLAG_SCROLLABLE);
 
-    create_rf_cmd_btn(lte_cmds, "全频扫描",   0x000000, 0xEC3B83, 0xFFFFFF, rf_lte_cmd_cb,   "scan",     134);
-    create_rf_cmd_btn(lte_cmds, "B1 2100M",  0x93C5FD, 0xEEF8FF, 0x0369A1, rf_lte_cmd_cb,   "scan 1",   138);
-    create_rf_cmd_btn(lte_cmds, "B3 1800M",  0x93C5FD, 0xEEF8FF, 0x0369A1, rf_lte_cmd_cb,   "scan 3",   138);
-    create_rf_cmd_btn(lte_cmds, "B40 2300M", 0xDDD6FE, 0xF4F0FF, 0x6D28D9, rf_lte_cmd_cb,   "scan 2320 2370", 148);
-    create_rf_cmd_btn(lte_cmds, "B41 2600M", 0xDDD6FE, 0xF4F0FF, 0x6D28D9, rf_lte_cmd_cb,   "scan 2515 2675", 148);
-    create_rf_cmd_btn(lte_cmds, "射频自检",   0x86EFAC, 0xEDFBF2, 0x14804A, rf_lte_cmd_cb,   "selftest", 132);
-    create_rf_cmd_btn(lte_cmds, "演示预览",   0xFCD34D, 0xFFF7ED, 0xB45309, rf_lte_demo_cb,  NULL,       134);
-    create_rf_cmd_btn(lte_cmds, "清空",       0xFDA4AF, 0xFFF1F3, 0xE11D48, rf_lte_clear_cb, NULL,       104);
+    create_rf_cmd_btn(lte_cmds, "射频自检",   0x000000, 0x10B981, 0xFFFFFF, rf_lte_cmd_cb,   "selftest",       136);
+    create_rf_cmd_btn(lte_cmds, "实测底噪",   0x000000, 0xEC3B83, 0xFFFFFF, rf_lte_cmd_cb,   "diag 1850",      136);
+    create_rf_cmd_btn(lte_cmds, "B3 1800M",  0x93C5FD, 0xEEF8FF, 0x0369A1, rf_lte_cmd_cb,   "scan 1840 1875", 142);
+    create_rf_cmd_btn(lte_cmds, "B1 2100M",  0x93C5FD, 0xEEF8FF, 0x0369A1, rf_lte_cmd_cb,   "scan 2110 2155", 142);
+    create_rf_cmd_btn(lte_cmds, "B40 2300M", 0xDDD6FE, 0xF4F0FF, 0x6D28D9, rf_lte_cmd_cb,   "scan 2350 2360", 146);
+    create_rf_cmd_btn(lte_cmds, "停止扫描",   0xFDA4AF, 0xFFF1F3, 0xE11D48, rf_lte_stop_cb,  NULL,             132);
+    create_rf_cmd_btn(lte_cmds, "演示预览",   0xFCD34D, 0xFFF7ED, 0xB45309, rf_lte_demo_cb,  NULL,             132);
+    create_rf_cmd_btn(lte_cmds, "清空",       0xCBD5E1, 0xF1F5F9, 0x475569, rf_lte_clear_cb, NULL,              96);
 
     /* Parsed 4G LTE Cell Table card */
     lv_obj_t *cells_card = lv_obj_create(g_rf_tab_lte);
@@ -4074,36 +4247,57 @@ static void build_jarvis_ui(lv_display_t *disp)
     lv_obj_set_style_text_color(g_hero_mascot_lbl, lv_color_hex(0x1D4ED8), 0);
     lv_obj_center(g_hero_mascot_lbl);
 
-    /* Row 3: Live Agent Activity Pill + Hands-Free Capsule */
-    g_home_hf_btn = lv_button_create(g_face_card);
-    lv_obj_set_size(g_home_hf_btn, 414, 50);
-    lv_obj_set_pos(g_home_hf_btn, 0, 304);
-    lv_obj_set_style_radius(g_home_hf_btn, 25, 0);
-    lv_obj_set_style_bg_color(g_home_hf_btn, lv_color_hex(0xF1F3F8), 0);
-    lv_obj_set_style_border_width(g_home_hf_btn, 1, 0);
-    lv_obj_set_style_border_color(g_home_hf_btn, lv_color_hex(0xE2E6F0), 0);
+    /* Row 3: Premium iOS/Aima Slide-to-Enable / Tap-to-Disable Hands-Free Capsule */
+    g_home_hf_btn = lv_obj_create(g_face_card);
+    lv_obj_set_size(g_home_hf_btn, HF_TRACK_W, HF_TRACK_H);
+    lv_obj_set_pos(g_home_hf_btn, 0, 302);
+    lv_obj_set_style_radius(g_home_hf_btn, HF_TRACK_H / 2, 0);
+    lv_obj_set_style_bg_color(g_home_hf_btn, lv_color_hex(0xF3F5FB), 0);
+    lv_obj_set_style_border_width(g_home_hf_btn, 2, 0);
+    lv_obj_set_style_border_color(g_home_hf_btn, lv_color_hex(0xDDD6FE), 0);
     lv_obj_set_style_shadow_width(g_home_hf_btn, 0, 0);
-    lv_obj_set_style_pad_all(g_home_hf_btn, 5, 0);
-    lv_obj_add_event_cb(g_home_hf_btn, ai_handsfree_btn_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_set_style_pad_all(g_home_hf_btn, 0, 0);
+    lv_obj_set_style_clip_corner(g_home_hf_btn, true, 0);
+    lv_obj_remove_flag(g_home_hf_btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(g_home_hf_btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(g_home_hf_btn, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(g_home_hf_btn, home_hf_slider_event_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(g_home_hf_btn, home_hf_slider_event_cb, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(g_home_hf_btn, home_hf_slider_event_cb, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(g_home_hf_btn, home_hf_slider_event_cb, LV_EVENT_PRESS_LOST, NULL);
 
-    g_home_hf_knob = lv_obj_create(g_home_hf_btn);
-    lv_obj_set_size(g_home_hf_knob, 38, 38);
-    lv_obj_align(g_home_hf_knob, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_set_style_radius(g_home_hf_knob, 19, 0);
-    lv_obj_set_style_bg_color(g_home_hf_knob, lv_color_hex(0x3A3248), 0);
-    lv_obj_set_style_border_width(g_home_hf_knob, 0, 0);
-    lv_obj_remove_flag(g_home_hf_knob, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t *k_txt = lv_label_create(g_home_hf_knob);
-    lv_label_set_text(k_txt, "声");
-    lv_obj_set_style_text_font(k_txt, ui_font_16(), 0);
-    lv_obj_set_style_text_color(k_txt, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_center(k_txt);
+    /* Dynamic glow progress track behind the sliding knob */
+    g_home_hf_fill = lv_obj_create(g_home_hf_btn);
+    lv_obj_set_size(g_home_hf_fill, HF_KNOB_SZ + HF_PAD, HF_TRACK_H - 2);
+    lv_obj_set_pos(g_home_hf_fill, 0, 0);
+    lv_obj_set_style_radius(g_home_hf_fill, (HF_TRACK_H - 2) / 2, 0);
+    lv_obj_set_style_bg_color(g_home_hf_fill, lv_color_hex(0xEDE9FE), 0);
+    lv_obj_set_style_bg_opa(g_home_hf_fill, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(g_home_hf_fill, 0, 0);
+    lv_obj_remove_flag(g_home_hf_fill, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(g_home_hf_fill, LV_OBJ_FLAG_SCROLLABLE);
 
     g_home_hf_lbl = lv_label_create(g_home_hf_btn);
-    lv_label_set_text(g_home_hf_lbl, "开启免按键声控 (0ms WakeNet9)");
+    lv_label_set_text(g_home_hf_lbl, "右滑开启免按键声控  >>>");
     lv_obj_set_style_text_font(g_home_hf_lbl, ui_font_20(), 0);
-    lv_obj_set_style_text_color(g_home_hf_lbl, lv_color_hex(0x1B1F2E), 0);
-    lv_obj_align(g_home_hf_lbl, LV_ALIGN_CENTER, 18, 0);
+    lv_obj_set_style_text_color(g_home_hf_lbl, lv_color_hex(0x4C1D95), 0);
+    lv_obj_align(g_home_hf_lbl, LV_ALIGN_CENTER, 20, 0);
+    lv_obj_remove_flag(g_home_hf_lbl, LV_OBJ_FLAG_CLICKABLE);
+
+    g_home_hf_knob = lv_obj_create(g_home_hf_btn);
+    lv_obj_set_size(g_home_hf_knob, HF_KNOB_SZ, HF_KNOB_SZ);
+    lv_obj_set_pos(g_home_hf_knob, HF_PAD, (HF_TRACK_H - HF_KNOB_SZ) / 2);
+    lv_obj_set_style_radius(g_home_hf_knob, HF_KNOB_SZ / 2, 0);
+    lv_obj_set_style_bg_color(g_home_hf_knob, lv_color_hex(0x6D28D9), 0);
+    lv_obj_set_style_border_width(g_home_hf_knob, 2, 0);
+    lv_obj_set_style_border_color(g_home_hf_knob, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_remove_flag(g_home_hf_knob, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(g_home_hf_knob, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *k_txt = lv_label_create(g_home_hf_knob);
+    lv_label_set_text(k_txt, "声");
+    lv_obj_set_style_text_font(k_txt, ui_font_20(), 0);
+    lv_obj_set_style_text_color(k_txt, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_center(k_txt);
 
     /* Row 4: Primary Voice & Vision Action Pills */
     lv_obj_t *act3 = lv_obj_create(g_face_card);
@@ -4270,7 +4464,7 @@ static void build_jarvis_ui(lv_display_t *disp)
     /* Row 1: AI 智脑, 人脸视觉, 电脑副屏 (AIDA64), 场景流台 (Stream Deck) */
     lv_obj_t *t0 = create_os_app_tile(app_grid, "AI",   "AI 智脑",  "多模态对话/键盘",  0xF4F0FF, 0x6D28D9, 0xDDD6FE, open_ai_modal_cb);
     lv_obj_t *t1 = create_os_app_tile(app_grid, "视",   "人脸视觉", "OV5647 + ESP-WHO", 0xFFF7ED, 0xB45309, 0xFDE0B2, open_vision_modal_cb);
-    lv_obj_t *t2 = create_os_app_tile(app_grid, "屏",   "电脑副屏", "AIDA64 RTX 遥测",  0x0F172A, 0x38BDF8, 0x7DD3FC, open_pc_dash_cb);
+    lv_obj_t *t2 = create_os_app_tile(app_grid, "屏",   "电脑副屏", "AIDA64 RTX 遥测",  0xE0F2FE, 0x0284C7, 0x7DD3FC, open_pc_dash_cb);
     lv_obj_t *t3 = create_os_app_tile(app_grid, "流",   "场景流台", "4端联动/哨兵记忆", 0xEEF2FF, 0x4338CA, 0xC7D2FE, open_scenes_cb);
     lv_obj_set_pos(t0,   0, 0);
     lv_obj_set_pos(t1, 188, 0);
@@ -4406,7 +4600,7 @@ static void build_jarvis_ui(lv_display_t *disp)
     lv_obj_remove_flag(btn_row, LV_OBJ_FLAG_SCROLLABLE);
 
     create_aima_chip_btn(btn_row, "▲控制中心", 122, 44, 0xEC3B83, 0xEC3B83, 0xFFFFFF, open_cc_bot_cb, NULL);
-    create_aima_chip_btn(btn_row, "电脑副屏",  118, 44, 0x0F172A, 0x38BDF8, 0x38BDF8, open_pc_dash_cb, NULL);
+    create_aima_chip_btn(btn_row, "电脑副屏",  118, 44, 0xE0F2FE, 0x7DD3FC, 0x0369A1, open_pc_dash_cb, NULL);
     create_aima_chip_btn(btn_row, "场景流台",  118, 44, 0xEEF2FF, 0x818CF8, 0x3730A3, open_scenes_cb, NULL);
     create_aima_chip_btn(btn_row, "AI 智脑",   118, 44, 0xF4F0FF, 0xC4B5FD, 0x6D28D9, open_ai_modal_cb, NULL);
     create_aima_chip_btn(btn_row, "人脸视觉",  118, 44, 0xFFF7ED, 0xFCD34D, 0xB45309, open_vision_modal_cb, NULL);
@@ -4504,15 +4698,15 @@ static void build_jarvis_ui(lv_display_t *disp)
     lv_indev_set_cursor(g_mouse_indev, g_mouse_cursor);
     lv_timer_t *mouse_tmr = lv_indev_get_read_timer(g_mouse_indev);
     if (mouse_tmr) {
-        lv_timer_set_period(mouse_tmr, 20);
+        lv_timer_set_period(mouse_tmr, 12);
     }
 
-    /* Smooth 50Hz capacitive touch polling */
+    /* Ultra-snappy 83Hz capacitive touch polling */
     lv_indev_t *touch_indev = g_touch_indev ? g_touch_indev : bsp_display_get_input_dev();
     if (touch_indev) {
         lv_timer_t *tp_tmr = lv_indev_get_read_timer(touch_indev);
         if (tp_tmr) {
-            lv_timer_set_period(tp_tmr, 20);
+            lv_timer_set_period(tp_tmr, 12);
         }
     }
 
@@ -4569,7 +4763,7 @@ void app_main(void)
             .rotation = disp_cfg.rotation,
             .hor_res = BSP_LCD_H_RES,
             .ver_res = BSP_LCD_V_RES,
-            .buffer_height = 20,
+            .buffer_height = 44,
             .use_psram = false,
             .enable_ppa_accel = false,
             .require_double_buffer = false,
@@ -4624,6 +4818,8 @@ void app_main(void)
         .set_dark_mode  = os_req_dark_cb,
     };
     offline_sr_set_hw_callbacks(&osr_cbs);
+    sys_profiler_init(); /* Record boot/crash/WDT blackbox on internal SRAM stack */
+    offline_sr_init(); /* Mount 'model' Flash partition (WakeNet9 + MultiNet7) on internal SRAM stack */
     audio_engine_start();
 
     /* 3. Start Stage 4 OV5647 MIPI-CSI + Hardware ISP + Hardware JPEG Camera Engine + ESP-WHO Face AI */

@@ -9,6 +9,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include "driver/i2s_std.h"
 #include "bsp/esp-bsp.h"
@@ -91,6 +92,8 @@ static int16_t *s_stream;
 static uint32_t s_session;
 static size_t s_read, s_used;
 static bool s_buffering;
+static bool s_tts_stream_lowlat;
+static bool s_tts_stream_eof;
 static TickType_t s_last_packet;
 
 static void lock_st(void)
@@ -105,8 +108,8 @@ static void unlock_st(void)
 
 static void init_esp_sr_afe_dsp(void)
 {
-    /* 1. ESP-SR WebRTC Noise Suppression (20ms = 320 samples @ 16kHz) */
-    s_sr_ns = ns_create(20);
+    /* 1. ESP-SR WebRTC Noise Suppression (strictly 10ms = 160 samples @ 16kHz per call) */
+    s_sr_ns = ns_create(10);
     /* 2. ESP-SR WebRTC Acoustic Voice Activity Detector (rejects fan/taps/hum) */
     s_sr_vad = vad_create(VAD_MODE_2);
     /* 3. ESP-SR Digital Automatic Gain Control + Anti-Clipping Limiter */
@@ -156,7 +159,9 @@ static void dsp_clean_mic_frame(const int16_t *in_320, int16_t *out_320)
     int16_t tmp[FRAME_SAMPLES];
     const int16_t *src = in_320;
     if (s_sr_ns) {
+        /* WebRTC NS operates on strict 10ms (160 samples @ 16kHz) frames */
         ns_process(s_sr_ns, (int16_t *)src, tmp);
+        ns_process(s_sr_ns, (int16_t *)(src + 160), tmp + 160);
         src = tmp;
     }
     if (s_sr_agc) {
@@ -205,6 +210,8 @@ esp_err_t audio_stream_update(uint32_t session, const char *action, const int16_
         s_session = session;
         s_used = s_read = 0;
         s_buffering = true;
+        s_tts_stream_lowlat = false;
+        s_tts_stream_eof = false;
         s_pending_cmd = ACMD_STOP; /* Interrupt any previous clip. */
         s_last_packet = xTaskGetTickCount();
     } else if (s_session != session) {
@@ -212,6 +219,8 @@ esp_err_t audio_stream_update(uint32_t session, const char *action, const int16_
     } else if (strcmp(action, "stop") == 0) {
         s_session = 0;
         s_used = 0;
+        s_tts_stream_lowlat = false;
+        s_tts_stream_eof = false;
     } else if (strcmp(action, "pcm") == 0 && samples && count && count <= STREAM_CAPACITY) {
         size_t write = (s_read + s_used) % STREAM_CAPACITY;
         size_t first = STREAM_CAPACITY - write;
@@ -245,19 +254,126 @@ static bool next_stream_frame(int16_t *frame)
     }
     if (s_st.mode != AUDIO_MODE_TAB_STREAM) {
         s_st.mode = AUDIO_MODE_TAB_STREAM;
-        snprintf(s_st.note, sizeof(s_st.note), "正在播放电脑网页音频");
+        snprintf(s_st.note, sizeof(s_st.note),
+                 s_tts_stream_lowlat ? "流式 AI 语音边收边播中..." : "正在播放电脑网页音频");
     }
-    if (s_used >= FRAME_SAMPLES * 20) s_buffering = false;
+    size_t prebuf = s_tts_stream_lowlat ? (FRAME_SAMPLES * 3U) : (FRAME_SAMPLES * 20U);
+    if (s_used >= prebuf || (s_tts_stream_eof && s_used > 0)) s_buffering = false;
     size_t count = s_buffering ? 0 : (s_used < FRAME_SAMPLES ? s_used : FRAME_SAMPLES);
-    if (count < FRAME_SAMPLES) s_buffering = true;
+    if (count < FRAME_SAMPLES && !s_tts_stream_eof) s_buffering = true;
     for (size_t i = 0; i < count; i++) {
         frame[i] = s_stream[s_read];
         s_read = (s_read + 1) % STREAM_CAPACITY;
     }
     s_used -= count;
     memset(frame + count, 0, (FRAME_SAMPLES - count) * sizeof(*frame));
+    if (s_tts_stream_eof && s_used == 0) {
+        s_session = 0;
+        s_tts_stream_lowlat = false;
+        s_tts_stream_eof = false;
+    }
     unlock_st();
     return true;
+}
+
+esp_err_t audio_engine_tts_stream_begin(uint32_t session)
+{
+    if (!session) return ESP_ERR_INVALID_ARG;
+    lock_st();
+    if (!s_st.ready || !s_stream) {
+        unlock_st();
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_session = session;
+    s_read = 0;
+    s_used = 0;
+    s_buffering = true;
+    s_tts_stream_lowlat = true;
+    s_tts_stream_eof = false;
+    s_barge_in_flag = false;
+    s_pending_cmd = ACMD_STOP;
+    s_last_packet = xTaskGetTickCount();
+    unlock_st();
+    return ESP_OK;
+}
+
+esp_err_t audio_engine_tts_stream_feed(uint32_t session, const int16_t *samples, size_t count)
+{
+    if (!session || !samples || count == 0) return ESP_OK;
+    size_t offset = 0;
+    while (offset < count) {
+        if (s_barge_in_flag) {
+            lock_st();
+            if (s_session == session) {
+                s_session = 0;
+                s_used = 0;
+                s_tts_stream_lowlat = false;
+                s_tts_stream_eof = false;
+            }
+            unlock_st();
+            return ESP_ERR_INVALID_STATE;
+        }
+        lock_st();
+        if (s_session != session || !s_stream) {
+            unlock_st();
+            return ESP_ERR_INVALID_STATE;
+        }
+        size_t free_sp = (STREAM_CAPACITY > s_used) ? (STREAM_CAPACITY - s_used) : 0;
+        if (free_sp < FRAME_SAMPLES) {
+            s_last_packet = xTaskGetTickCount();
+            unlock_st();
+            vTaskDelay(pdMS_TO_TICKS(15));
+            continue;
+        }
+        size_t chunk = count - offset;
+        if (chunk > free_sp) chunk = free_sp;
+        size_t write = (s_read + s_used) % STREAM_CAPACITY;
+        size_t first = STREAM_CAPACITY - write;
+        if (first > chunk) first = chunk;
+        memcpy(s_stream + write, samples + offset, first * sizeof(int16_t));
+        if (chunk > first) {
+            memcpy(s_stream, samples + offset + first, (chunk - first) * sizeof(int16_t));
+        }
+        s_used += chunk;
+        s_last_packet = xTaskGetTickCount();
+        unlock_st();
+        offset += chunk;
+    }
+    return ESP_OK;
+}
+
+void audio_engine_tts_stream_finish(uint32_t session, bool drain_wait)
+{
+    if (!session) return;
+    lock_st();
+    if (s_session == session) {
+        s_tts_stream_eof = true;
+        s_buffering = false;
+        s_last_packet = xTaskGetTickCount();
+    }
+    unlock_st();
+
+    if (!drain_wait) return;
+    int64_t t_end = esp_timer_get_time() + 15000000LL;
+    while (esp_timer_get_time() < t_end) {
+        if (s_barge_in_flag) {
+            lock_st();
+            if (s_session == session) {
+                s_session = 0;
+                s_used = 0;
+                s_tts_stream_lowlat = false;
+                s_tts_stream_eof = false;
+            }
+            unlock_st();
+            return;
+        }
+        lock_st();
+        bool active = (s_session == session && s_used > 0);
+        if (active) s_last_packet = xTaskGetTickCount();
+        unlock_st();
+        if (!active) break;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
 }
 
 static void push_visualizer_bar(uint8_t level, bool vad)
@@ -770,9 +886,9 @@ static void audio_worker_task(void *arg)
         return;
     }
 
-    /* Initialize ESP-SR Audio Front-End (NS + VAD + AGC + AEC) & Offline WakeNet9 + MultiNet7 */
+    /* Initialize ESP-SR Audio Front-End (NS + VAD + AGC + AEC);
+     * offline_sr_init() is called in app_main() on internal SRAM stack so spi_flash_mmap is cache-safe! */
     init_esp_sr_afe_dsp();
-    offline_sr_init();
 
     lock_st();
     s_st.ready = true;

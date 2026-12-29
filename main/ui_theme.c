@@ -151,48 +151,24 @@ void ui_anim_modal_open(lv_obj_t *modal)
     if (!modal) return;
     lv_anim_delete(modal, anim_set_opa_cb);
     lv_anim_delete(modal, anim_set_ty_cb);
-    lv_obj_remove_flag(modal, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(modal);
-
+    lv_obj_set_style_opa(modal, LV_OPA_COVER, 0);
+    lv_obj_set_style_translate_y(modal, 0, 0);
     lv_obj_t *card = lv_obj_get_child(modal, 0);
-
-    lv_obj_set_style_opa(modal, LV_OPA_TRANSP, 0);
-    lv_anim_t a_opa;
-    lv_anim_init(&a_opa);
-    lv_anim_set_var(&a_opa, modal);
-    lv_anim_set_values(&a_opa, LV_OPA_TRANSP, LV_OPA_COVER);
-    lv_anim_set_duration(&a_opa, 190);
-    lv_anim_set_path_cb(&a_opa, lv_anim_path_ease_out);
-    lv_anim_set_exec_cb(&a_opa, anim_set_opa_cb);
-    lv_anim_start(&a_opa);
-
     if (card) {
         lv_anim_delete(card, anim_set_ty_cb);
-        lv_obj_set_style_translate_y(card, 38, 0);
-        lv_anim_t a_ty;
-        lv_anim_init(&a_ty);
-        lv_anim_set_var(&a_ty, card);
-        lv_anim_set_values(&a_ty, 38, 0);
-        lv_anim_set_duration(&a_ty, 230);
-        lv_anim_set_path_cb(&a_ty, lv_anim_path_overshoot);
-        lv_anim_set_exec_cb(&a_ty, anim_set_ty_cb);
-        lv_anim_start(&a_ty);
+        lv_obj_set_style_translate_y(card, 0, 0);
     }
+    /* Instant 1-frame open: avoids 1280x800 full-screen offscreen alpha-blend stutter */
+    lv_obj_remove_flag(modal, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(modal);
 }
 
 void ui_anim_modal_close(lv_obj_t *modal)
 {
     if (!modal || lv_obj_has_flag(modal, LV_OBJ_FLAG_HIDDEN)) return;
     lv_anim_delete(modal, anim_set_opa_cb);
-    lv_anim_t a_opa;
-    lv_anim_init(&a_opa);
-    lv_anim_set_var(&a_opa, modal);
-    lv_anim_set_values(&a_opa, lv_obj_get_style_opa(modal, 0), LV_OPA_TRANSP);
-    lv_anim_set_duration(&a_opa, 145);
-    lv_anim_set_path_cb(&a_opa, lv_anim_path_ease_in);
-    lv_anim_set_exec_cb(&a_opa, anim_set_opa_cb);
-    lv_anim_set_completed_cb(&a_opa, anim_hide_completed_cb);
-    lv_anim_start(&a_opa);
+    lv_obj_add_flag(modal, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_opa(modal, LV_OPA_COVER, 0);
 }
 
 static void drawer_y_cb(void *var, int32_t v)
@@ -210,25 +186,17 @@ static void drawer_hide_done_cb(lv_anim_t *a)
 
 void ui_anim_drawer_slide(lv_obj_t *drawer, int32_t from_y, int32_t to_y, bool hide_on_end)
 {
+    (void)from_y;
     if (!drawer) return;
     lv_anim_delete(drawer, drawer_y_cb);
-    if (!hide_on_end) {
+    if (hide_on_end) {
+        lv_obj_add_flag(drawer, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_y(drawer, 0);
+    } else {
+        lv_obj_set_y(drawer, to_y);
         lv_obj_remove_flag(drawer, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(drawer);
     }
-    lv_obj_set_y(drawer, from_y);
-
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, drawer);
-    lv_anim_set_values(&a, from_y, to_y);
-    lv_anim_set_duration(&a, hide_on_end ? 190 : 240);
-    lv_anim_set_path_cb(&a, hide_on_end ? lv_anim_path_ease_in : lv_anim_path_ease_out);
-    lv_anim_set_exec_cb(&a, drawer_y_cb);
-    if (hide_on_end) {
-        lv_anim_set_completed_cb(&a, drawer_hide_done_cb);
-    }
-    lv_anim_start(&a);
 }
 
 /* ==================== Live ThorVG / Lottie Vector Voice Halo ==================== */
@@ -297,9 +265,15 @@ void ui_lottie_halo_set_state(int jarvis_state)
             break;
     }
     lv_lottie_set_src_data(s_halo_lottie, json, len);
-    if (s_halo_paused) {
-        lv_anim_t *a = lv_lottie_get_anim(s_halo_lottie);
-        if (a) lv_anim_pause(a);
+    lv_anim_t *a = lv_lottie_get_anim(s_halo_lottie);
+    if (a) {
+        /* Keep crisp static vector aura in IDLE (0% Core 1 CPU -> instant touch response!),
+         * animate live smoothly during active LISTEN / THINK / VISION states! */
+        if (s_halo_paused || jarvis_state == 0) {
+            lv_anim_pause(a);
+        } else {
+            lv_anim_resume(a);
+        }
     }
 #else
     (void)jarvis_state;
@@ -313,8 +287,8 @@ void ui_lottie_halo_set_paused(bool paused)
     s_halo_paused = paused;
     lv_anim_t *a = lv_lottie_get_anim(s_halo_lottie);
     if (a) {
-        if (paused) lv_anim_pause(a);
-        else        lv_anim_resume(a);
+        if (paused || s_halo_state == 0) lv_anim_pause(a);
+        else                             lv_anim_resume(a);
     }
 #else
     (void)paused;

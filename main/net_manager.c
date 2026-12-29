@@ -632,10 +632,20 @@ static void net_worker_task(void *arg)
             if (local_cmd.pending_dpp_start) {
                 esp_supp_dpp_stop_listen();
                 esp_supp_dpp_deinit();
+
+                char active_ip[24] = {0};
+                net_manager_get_active_ip(active_ip, sizeof(active_ip));
+
                 lock_state();
                 s_status.dpp_active = true;
-                s_status.dpp_uri[0] = '\0';
-                snprintf(s_status.dpp_note, sizeof(s_status.dpp_note), "正在生成 DPP 二维码...");
+                if (active_ip[0]) {
+                    snprintf(s_status.dpp_uri, sizeof(s_status.dpp_uri), "http://%s/", active_ip);
+                    snprintf(s_status.dpp_note, sizeof(s_status.dpp_note),
+                             "手机扫码打开小P配网与智控\nhttp://%s", active_ip);
+                } else {
+                    s_status.dpp_uri[0] = '\0';
+                    snprintf(s_status.dpp_note, sizeof(s_status.dpp_note), "正在检测 Wi-Fi DPP 配网...");
+                }
                 s_status.dpp_seq++;
                 unlock_state();
 
@@ -647,11 +657,19 @@ static void net_worker_task(void *arg)
                     derr = esp_supp_dpp_start_listen();
                 }
                 if (derr != ESP_OK) {
-                    ESP_LOGW(TAG, "Wi-Fi DPP start failed (%s) — ensure ESP32-C6 slave FW supports DPP", esp_err_to_name(derr));
+                    ESP_LOGW(TAG, "Wi-Fi DPP unavailable on current C6 FW (%s) — using Smart Web QR fallback", esp_err_to_name(derr));
+                    net_manager_get_active_ip(active_ip, sizeof(active_ip));
                     lock_state();
-                    s_status.dpp_active = false;
-                    snprintf(s_status.dpp_note, sizeof(s_status.dpp_note),
-                             "C6 暂未开启 DPP(%s)，可用网页 C6 OTA 一键升级", esp_err_to_name(derr));
+                    s_status.dpp_active = true;
+                    if (active_ip[0]) {
+                        snprintf(s_status.dpp_uri, sizeof(s_status.dpp_uri), "http://%s/", active_ip);
+                        snprintf(s_status.dpp_note, sizeof(s_status.dpp_note),
+                                 "手机扫码打开小P配网与智控\nhttp://%s", active_ip);
+                    } else {
+                        snprintf(s_status.dpp_uri, sizeof(s_status.dpp_uri), "WIFI:T:WPA;S:P4-Jarvis;P:;;");
+                        snprintf(s_status.dpp_note, sizeof(s_status.dpp_note),
+                                 "尚未连网，点下方【扫描Wi-Fi】连接");
+                    }
                     s_status.dpp_seq++;
                     unlock_state();
                 }

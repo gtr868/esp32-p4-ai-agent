@@ -20,6 +20,7 @@
 #include "net_manager.h"
 #include "proactive_os.h"
 #include "rf_radar.h"
+#include "sys_profiler.h"
 #include "usb_hid_input.h"
 #include "usb_msc_storage.h"
 #include "sd_storage.h"
@@ -53,7 +54,16 @@ static lv_obj_t *s_cc_vol_pct    = NULL;
 static lv_obj_t *s_cc_eng_btn    = NULL;
 static lv_obj_t *s_cc_eng_lbl    = NULL;
 static lv_obj_t *s_cc_hf_btn     = NULL;
+static lv_obj_t *s_cc_hf_fill    = NULL;
+static lv_obj_t *s_cc_hf_knob    = NULL;
+static lv_obj_t *s_cc_hf_knob_lb = NULL;
 static lv_obj_t *s_cc_hf_lbl     = NULL;
+static bool      s_cc_hf_drag    = false;
+static int32_t   s_cc_hf_pct     = 0;
+static int       s_cc_hf_prev    = -1;
+static lv_point_t s_cc_sw_start  = {0, 0};
+static bool      s_cc_sw_active  = false;
+static bool      s_cc_sw_done    = false;
 static lv_obj_t *s_cc_tgt_sub    = NULL;
 static lv_obj_t *s_cc_pc_glance  = NULL;
 static lv_obj_t *s_cc_face_cir   = NULL;
@@ -115,12 +125,13 @@ static const char *reset_reason_zh(esp_reset_reason_t r)
 
 static void style_liquid_glass(lv_obj_t *obj, int32_t radius)
 {
+    /* Solid frosted-slate fill avoids multi-pass software alpha blending -> 5x faster touch/slider FPS! */
     lv_obj_set_style_radius(obj, radius, 0);
-    lv_obj_set_style_bg_color(obj, lv_color_hex(0x3B4152), 0);
-    lv_obj_set_style_bg_opa(obj, LV_OPA_70, 0);
+    lv_obj_set_style_bg_color(obj, lv_color_hex(0x2F3545), 0);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(obj, 1, 0);
-    lv_obj_set_style_border_color(obj, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_border_opa(obj, LV_OPA_30, 0);
+    lv_obj_set_style_border_color(obj, lv_color_hex(0x566078), 0);
+    lv_obj_set_style_border_opa(obj, LV_OPA_COVER, 0);
     lv_obj_set_style_shadow_width(obj, 0, 0);
 }
 
@@ -281,12 +292,207 @@ static void cc_gesture_cb(lv_event_t *e)
         cc_switch_page(1);
     } else if (d == LV_DIR_RIGHT) {
         cc_switch_page(0);
-    } else if (d == LV_DIR_TOP || d == LV_DIR_BOTTOM) {
+    } else if (d == LV_DIR_TOP) {
+        lv_indev_wait_release(indev);
         ui_tablet_os_close_cc();
     }
 }
 
-static void cc_hf_cb(lv_event_t *e)       { (void)e; ai_brain_set_handsfree(!ai_brain_get_handsfree()); }
+static void cc_swipe_tracker_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_indev_t *indev = lv_indev_active();
+    if (!indev) return;
+
+    if (code == LV_EVENT_PRESSED) {
+        lv_indev_get_point(indev, &s_cc_sw_start);
+        s_cc_sw_active = true;
+        s_cc_sw_done   = false;
+    } else if (code == LV_EVENT_PRESSING) {
+        if (!s_cc_sw_active || s_cc_sw_done) return;
+        lv_point_t pt;
+        lv_indev_get_point(indev, &pt);
+        int32_t dx  = pt.x - s_cc_sw_start.x;
+        int32_t dy  = pt.y - s_cc_sw_start.y;
+        int32_t adx = dx < 0 ? -dx : dx;
+        int32_t ady = dy < 0 ? -dy : dy;
+
+        /* Swipe UP anywhere on Control Center -> dismiss cleanly */
+        if (dy <= -46 && ady * 3 >= adx * 4) {
+            s_cc_sw_done   = true;
+            s_cc_sw_active = false;
+            lv_indev_wait_release(indev);
+            ui_tablet_os_close_cc();
+            return;
+        }
+        /* Horizontal swipe -> switch Main / Connectivity pages */
+        if (adx >= 72 && adx * 2 >= ady * 3) {
+            s_cc_sw_done   = true;
+            s_cc_sw_active = false;
+            lv_indev_wait_release(indev);
+            cc_switch_page(dx < 0 ? 1 : 0);
+            return;
+        }
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+        if (s_cc_sw_active && !s_cc_sw_done) {
+            lv_point_t pt;
+            lv_indev_get_point(indev, &pt);
+            int32_t dx  = pt.x - s_cc_sw_start.x;
+            int32_t dy  = pt.y - s_cc_sw_start.y;
+            int32_t adx = dx < 0 ? -dx : dx;
+            int32_t ady = dy < 0 ? -dy : dy;
+            if (dy <= -36 && ady * 3 >= adx * 4) {
+                s_cc_sw_done   = true;
+                s_cc_sw_active = false;
+                lv_indev_wait_release(indev);
+                ui_tablet_os_close_cc();
+                return;
+            }
+        }
+        s_cc_sw_active = false;
+        s_cc_sw_done   = false;
+    }
+}
+
+/* Mini Slide-to-Enable / Tap-to-Disable Hands-Free Capsule inside Control Center (224x54) */
+#define CC_HF_TRACK_W   224
+#define CC_HF_TRACK_H   54
+#define CC_HF_KNOB_SZ   42
+#define CC_HF_PAD       4
+#define CC_HF_MAX_TRV   (CC_HF_TRACK_W - 4 - (CC_HF_PAD * 2) - CC_HF_KNOB_SZ)
+
+static void cc_hf_apply_visual(bool hf_on, int32_t pct, bool dragging)
+{
+    if (!s_cc_hf_btn || !s_cc_hf_knob || !s_cc_hf_lbl) return;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+
+    int32_t knob_x = CC_HF_PAD + (CC_HF_MAX_TRV * pct) / 100;
+    lv_obj_align(s_cc_hf_knob, LV_ALIGN_LEFT_MID, knob_x, 0);
+
+    if (s_cc_hf_fill) {
+        if (hf_on) {
+            lv_obj_add_flag(s_cc_hf_fill, LV_OBJ_FLAG_HIDDEN);
+        } else if (pct > 3) {
+            int32_t fw = knob_x + CC_HF_KNOB_SZ + 4;
+            if (fw > CC_HF_TRACK_W - 4) fw = CC_HF_TRACK_W - 4;
+            lv_obj_set_width(s_cc_hf_fill, fw);
+            lv_obj_set_style_bg_color(s_cc_hf_fill, lv_color_hex(pct >= 65 ? 0xA7F3D0 : 0xBAE6FD), 0);
+            lv_obj_remove_flag(s_cc_hf_fill, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(s_cc_hf_fill, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
+    if (hf_on) {
+        lv_obj_set_style_bg_color(s_cc_hf_btn, lv_color_hex(0x10B981), 0);
+        lv_obj_set_style_border_color(s_cc_hf_btn, lv_color_hex(0x6EE7B7), 0);
+        lv_obj_set_style_bg_color(s_cc_hf_knob, lv_color_hex(0xFFFFFF), 0);
+        if (s_cc_hf_knob_lb) {
+            lv_label_set_text(s_cc_hf_knob_lb, "开");
+            lv_obj_set_style_text_color(s_cc_hf_knob_lb, lv_color_hex(0x059669), 0);
+        }
+        lv_label_set_text(s_cc_hf_lbl, "声控已开 · 点关");
+        lv_obj_set_style_text_color(s_cc_hf_lbl, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_align(s_cc_hf_lbl, LV_ALIGN_CENTER, -18, 0);
+    } else {
+        bool ready = (dragging && pct >= 65);
+        lv_obj_set_style_bg_color(s_cc_hf_btn, lv_color_hex(0xE0F2FE), 0);
+        lv_obj_set_style_border_color(s_cc_hf_btn, lv_color_hex(ready ? 0x10B981 : 0x38BDF8), 0);
+        lv_obj_set_style_bg_color(s_cc_hf_knob, lv_color_hex(ready ? 0x10B981 : 0x0284C7), 0);
+        if (s_cc_hf_knob_lb) {
+            lv_label_set_text(s_cc_hf_knob_lb, "声");
+            lv_obj_set_style_text_color(s_cc_hf_knob_lb, lv_color_hex(0xFFFFFF), 0);
+        }
+        lv_label_set_text(s_cc_hf_lbl, ready ? "松手开启声控" : "右滑开声控 >>");
+        lv_obj_set_style_text_color(s_cc_hf_lbl, lv_color_hex(ready ? 0x047857 : 0x0369A1), 0);
+        lv_obj_align(s_cc_hf_lbl, LV_ALIGN_CENTER, 20, 0);
+    }
+}
+
+static void cc_hf_spring_cb(void *var, int32_t v)
+{
+    (void)var;
+    cc_hf_apply_visual(false, v, v > 4);
+}
+
+static void cc_hf_slider_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    bool hf_on = ai_brain_get_handsfree();
+
+    if (code == LV_EVENT_PRESSED) {
+        lv_anim_delete(s_cc_hf_knob, cc_hf_spring_cb);
+        if (!hf_on) {
+            s_cc_hf_drag = true;
+            s_cc_hf_pct  = 0;
+        }
+    } else if (code == LV_EVENT_PRESSING) {
+        if (!hf_on && s_cc_hf_drag) {
+            lv_indev_t *indev = lv_indev_active();
+            if (indev) {
+                lv_point_t pt;
+                lv_indev_get_point(indev, &pt);
+                lv_area_t area;
+                lv_obj_get_coords(s_cc_hf_btn, &area);
+                int32_t rel = pt.x - area.x1 - CC_HF_PAD - (CC_HF_KNOB_SZ / 2);
+                int32_t pct = (rel * 100) / CC_HF_MAX_TRV;
+                if (pct < 0) pct = 0;
+                if (pct > 100) pct = 100;
+                if (pct != s_cc_hf_pct) {
+                    s_cc_hf_pct = pct;
+                    cc_hf_apply_visual(false, pct, true);
+                }
+            }
+        }
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+        if (hf_on) {
+            s_cc_hf_drag = false;
+            s_cc_hf_prev = 0;
+            ai_brain_set_handsfree(false);
+            cc_hf_apply_visual(false, 0, false);
+        } else if (s_cc_hf_drag) {
+            s_cc_hf_drag = false;
+            if (s_cc_hf_pct >= 65) {
+                s_cc_hf_pct  = 100;
+                s_cc_hf_prev = 1;
+                ai_brain_set_handsfree(true);
+                cc_hf_apply_visual(true, 100, false);
+            } else {
+                lv_anim_t a;
+                lv_anim_init(&a);
+                lv_anim_set_var(&a, s_cc_hf_knob);
+                lv_anim_set_values(&a, s_cc_hf_pct, 0);
+                lv_anim_set_duration(&a, 130);
+                lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+                lv_anim_set_exec_cb(&a, cc_hf_spring_cb);
+                lv_anim_start(&a);
+                s_cc_hf_pct = 0;
+            }
+        }
+    }
+}
+
+static void cc_bind_swipe_recursive(lv_obj_t *obj)
+{
+    if (!obj) return;
+    if (obj == s_cc_br_sld || obj == s_cc_vol_sld || obj == s_cc_hf_btn) {
+        lv_obj_remove_flag(obj, LV_OBJ_FLAG_GESTURE_BUBBLE);
+        return;
+    }
+    lv_obj_add_flag(obj, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    if (lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE)) {
+        lv_obj_add_event_cb(obj, cc_swipe_tracker_cb, LV_EVENT_PRESSED, NULL);
+        lv_obj_add_event_cb(obj, cc_swipe_tracker_cb, LV_EVENT_PRESSING, NULL);
+        lv_obj_add_event_cb(obj, cc_swipe_tracker_cb, LV_EVENT_RELEASED, NULL);
+        lv_obj_add_event_cb(obj, cc_swipe_tracker_cb, LV_EVENT_PRESS_LOST, NULL);
+    }
+    uint32_t cnt = lv_obj_get_child_count(obj);
+    for (uint32_t i = 0; i < cnt; i++) {
+        cc_bind_swipe_recursive(lv_obj_get_child(obj, i));
+    }
+}
+
 static void cc_eng_cb(lv_event_t *e)      { (void)e; ai_brain_set_engine_mode(ai_brain_get_engine_mode() == AI_ENGINE_XIAOP ? AI_ENGINE_MUSE : AI_ENGINE_XIAOP); }
 static void cc_tgt_cb(lv_event_t *e)      { (void)e; ai_brain_set_control_target((ai_control_target_t)(((int)ai_brain_get_control_target() + 1) % 3)); }
 static void cc_dark_cb(lv_event_t *e)     { (void)e; ui_tablet_os_set_dark_mode(!s_dark_mode); }
@@ -424,8 +630,8 @@ static void build_control_center(lv_obj_t *scr)
     s_cc_overlay = lv_obj_create(scr);
     lv_obj_set_size(s_cc_overlay, lv_pct(100), lv_pct(100));
     lv_obj_set_pos(s_cc_overlay, 0, 0);
-    lv_obj_set_style_bg_color(s_cc_overlay, lv_color_hex(0x141720), 0);
-    lv_obj_set_style_bg_opa(s_cc_overlay, LV_OPA_90, 0);
+    lv_obj_set_style_bg_color(s_cc_overlay, lv_color_hex(0x1B1F2B), 0);
+    lv_obj_set_style_bg_opa(s_cc_overlay, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_cc_overlay, 0, 0);
     lv_obj_set_style_radius(s_cc_overlay, 0, 0);
     lv_obj_set_style_pad_all(s_cc_overlay, 0, 0);
@@ -636,8 +842,55 @@ static void build_control_center(lv_obj_t *scr)
     s_cc_eng_btn = mk_pill_btn(ai_sq, "AI引擎: 小P 7B", 224, 52, 0x0A84FF, 0, 0xFFFFFF, ui_font_20(), cc_eng_cb, NULL, &s_cc_eng_lbl);
     lv_obj_align(s_cc_eng_btn, LV_ALIGN_TOP_MID, 0, 2);
 
-    s_cc_hf_btn = mk_pill_btn(ai_sq, "免按键声控: 开", 224, 52, 0xEC3B83, 0, 0xFFFFFF, ui_font_20(), cc_hf_cb, NULL, &s_cc_hf_lbl);
+    /* Upgraded Ice-Blue <-> Emerald Slide-to-Enable / Tap-to-Disable Hands-Free Capsule */
+    s_cc_hf_btn = lv_obj_create(ai_sq);
+    lv_obj_set_size(s_cc_hf_btn, CC_HF_TRACK_W, CC_HF_TRACK_H);
     lv_obj_align(s_cc_hf_btn, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_style_radius(s_cc_hf_btn, CC_HF_TRACK_H / 2, 0);
+    lv_obj_set_style_bg_color(s_cc_hf_btn, lv_color_hex(0xE0F2FE), 0);
+    lv_obj_set_style_bg_opa(s_cc_hf_btn, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_cc_hf_btn, 2, 0);
+    lv_obj_set_style_border_color(s_cc_hf_btn, lv_color_hex(0x38BDF8), 0);
+    lv_obj_set_style_pad_all(s_cc_hf_btn, 0, 0);
+    lv_obj_set_style_shadow_width(s_cc_hf_btn, 0, 0);
+    lv_obj_remove_flag(s_cc_hf_btn, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_flag(s_cc_hf_btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_cc_hf_btn, cc_hf_slider_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(s_cc_hf_btn, cc_hf_slider_cb, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(s_cc_hf_btn, cc_hf_slider_cb, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(s_cc_hf_btn, cc_hf_slider_cb, LV_EVENT_PRESS_LOST, NULL);
+
+    s_cc_hf_fill = lv_obj_create(s_cc_hf_btn);
+    lv_obj_set_size(s_cc_hf_fill, CC_HF_KNOB_SZ + 8, CC_HF_TRACK_H - 4);
+    lv_obj_align(s_cc_hf_fill, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_set_style_radius(s_cc_hf_fill, (CC_HF_TRACK_H - 4) / 2, 0);
+    lv_obj_set_style_bg_color(s_cc_hf_fill, lv_color_hex(0xBAE6FD), 0);
+    lv_obj_set_style_bg_opa(s_cc_hf_fill, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_cc_hf_fill, 0, 0);
+    lv_obj_remove_flag(s_cc_hf_fill, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_cc_hf_fill, LV_OBJ_FLAG_HIDDEN);
+
+    s_cc_hf_lbl = lv_label_create(s_cc_hf_btn);
+    lv_label_set_text(s_cc_hf_lbl, "右滑开声控 >>");
+    lv_obj_set_style_text_font(s_cc_hf_lbl, ui_font_16(), 0);
+    lv_obj_set_style_text_color(s_cc_hf_lbl, lv_color_hex(0x0369A1), 0);
+    lv_obj_align(s_cc_hf_lbl, LV_ALIGN_CENTER, 20, 0);
+
+    s_cc_hf_knob = lv_obj_create(s_cc_hf_btn);
+    lv_obj_set_size(s_cc_hf_knob, CC_HF_KNOB_SZ, CC_HF_KNOB_SZ);
+    lv_obj_align(s_cc_hf_knob, LV_ALIGN_LEFT_MID, CC_HF_PAD, 0);
+    lv_obj_set_style_radius(s_cc_hf_knob, CC_HF_KNOB_SZ / 2, 0);
+    lv_obj_set_style_bg_color(s_cc_hf_knob, lv_color_hex(0x0284C7), 0);
+    lv_obj_set_style_bg_opa(s_cc_hf_knob, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_cc_hf_knob, 0, 0);
+    lv_obj_set_style_pad_all(s_cc_hf_knob, 0, 0);
+    lv_obj_remove_flag(s_cc_hf_knob, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    s_cc_hf_knob_lb = lv_label_create(s_cc_hf_knob);
+    lv_label_set_text(s_cc_hf_knob_lb, "声");
+    lv_obj_set_style_text_font(s_cc_hf_knob_lb, ui_font_16(), 0);
+    lv_obj_set_style_text_color(s_cc_hf_knob_lb, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_center(s_cc_hf_knob_lb);
 
     lv_obj_t *vc_btn = mk_pill_btn(ai_sq, "立即语音对话", 224, 52, 0xFFFFFF, 0, 0x111827, ui_font_20(), cc_voice_cb, NULL, NULL);
     lv_obj_align(vc_btn, LV_ALIGN_BOTTOM_MID, 0, -2);
@@ -682,10 +935,10 @@ static void build_control_center(lv_obj_t *scr)
     lv_obj_set_style_text_color(sct, lv_color_hex(0xE2E8F0), 0);
     lv_obj_align(sct, LV_ALIGN_TOP_LEFT, 4, 0);
 
-    lv_obj_t *s0 = mk_pill_btn(sc_sq, "工作 / 科研模式", 318, 56, 0x5E5CE6, 0, 0xFFFFFF, ui_font_20(), cc_scene_quick_cb, (void *)"work", NULL);
-    lv_obj_t *s1 = mk_pill_btn(sc_sq, "摸鱼 / 刷剧模式", 318, 56, 0xEC3B83, 0, 0xFFFFFF, ui_font_20(), cc_scene_quick_cb, (void *)"relax", NULL);
-    lv_obj_t *s2 = mk_pill_btn(sc_sq, "晚安 / 助眠模式", 318, 56, 0x334155, 0, 0xF8FAFC, ui_font_20(), cc_scene_quick_cb, (void *)"goodnight", NULL);
-    lv_obj_t *s3 = mk_pill_btn(sc_sq, "关心宝宝 (先审后发)", 318, 56, 0xE11D48, 0, 0xFFFFFF, ui_font_20(), cc_scene_quick_cb, (void *)"care_msg", NULL);
+    lv_obj_t *s0 = mk_pill_btn(sc_sq, "工作 / 科研模式", 318, 56, 0x0A84FF, 0, 0xFFFFFF, ui_font_20(), cc_scene_quick_cb, (void *)"work", NULL);
+    lv_obj_t *s1 = mk_pill_btn(sc_sq, "摸鱼 / 刷剧模式", 318, 56, 0xEC4899, 0, 0xFFFFFF, ui_font_20(), cc_scene_quick_cb, (void *)"relax", NULL);
+    lv_obj_t *s2 = mk_pill_btn(sc_sq, "晚安 / 助眠模式", 318, 56, 0x7C3AED, 0xC4B5FD, 0xFAF5FF, ui_font_20(), cc_scene_quick_cb, (void *)"goodnight", NULL);
+    lv_obj_t *s3 = mk_pill_btn(sc_sq, "关心宝宝 (先审后发)", 318, 56, 0xF43F5E, 0, 0xFFFFFF, ui_font_20(), cc_scene_quick_cb, (void *)"care_msg", NULL);
     lv_obj_set_pos(s0, 0, 38);
     lv_obj_set_pos(s1, 0, 104);
     lv_obj_set_pos(s2, 0, 170);
@@ -711,20 +964,34 @@ static void build_control_center(lv_obj_t *scr)
 
     mk_conn_card(s_cc_page_conn, "电脑", 0xF59E0B, "Windows PC 网关 & 长期记忆库", "等待 8765 网关推送实时数据", 0, 488, 1140, 110, cc_open_dash_cb, &s_cc_c_pc_sub);
 
-    /* Bottom iOS Grab Bar + Gesture Hint */
-    lv_obj_t *grab = lv_obj_create(s_cc_body);
-    lv_obj_set_size(grab, 200, 6);
-    lv_obj_align(grab, LV_ALIGN_BOTTOM_MID, 0, -28);
+    /* Generous Bottom iOS Grab Bar Zone (tap OR swipe UP to dismiss Control Center) */
+    lv_obj_t *grab_zone = lv_obj_create(s_cc_body);
+    lv_obj_set_size(grab_zone, 680, 58);
+    lv_obj_align(grab_zone, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_bg_opa(grab_zone, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(grab_zone, 0, 0);
+    lv_obj_set_style_pad_all(grab_zone, 0, 0);
+    lv_obj_remove_flag(grab_zone, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(grab_zone, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(grab_zone, cc_close_cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *grab = lv_obj_create(grab_zone);
+    lv_obj_set_size(grab, 220, 6);
+    lv_obj_align(grab, LV_ALIGN_TOP_MID, 0, 14);
     lv_obj_set_style_radius(grab, 3, 0);
     lv_obj_set_style_bg_color(grab, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_bg_opa(grab, LV_OPA_70, 0);
+    lv_obj_set_style_bg_opa(grab, LV_OPA_80, 0);
     lv_obj_set_style_border_width(grab, 0, 0);
+    lv_obj_remove_flag(grab, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *hint = lv_label_create(s_cc_body);
-    lv_label_set_text(hint, "左右滑动切换「主控 / 连接」页 · 上下滑动或点右上角收起");
+    lv_obj_t *hint = lv_label_create(grab_zone);
+    lv_label_set_text(hint, "左右滑动切换「主控 / 连接」页 · 向上滑动或轻点底条关闭控制面板");
     lv_obj_set_style_text_font(hint, ui_font_16(), 0);
-    lv_obj_set_style_text_color(hint, lv_color_hex(0x94A3B8), 0);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
+    lv_obj_set_style_text_color(hint, lv_color_hex(0xCBD5E1), 0);
+    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -6);
+
+    /* Attach swipe-UP dismiss & horizontal page-switch tracker across Control Center (excluding sliders) */
+    cc_bind_swipe_recursive(s_cc_overlay);
 }
 
 /* ==================== Build StandBy Ambient Clock Screensaver ==================== */
@@ -1078,10 +1345,10 @@ static void build_sys_app(lv_obj_t *scr)
     lv_chart_set_all_values(s_sys_chart, s_ser_temp, 38);
     lv_chart_set_all_values(s_sys_chart, s_ser_fps, 40);
 
-    mk_sys_card(card, "ESP32-P4 核心与 ESP-IDF 诊断", 0xEC3B83, 0,   258, 558, 198, &s_sys_hw_lbl);
-    mk_sys_card(card, "ESP32-C6 Wi-Fi 6 & MJPEG 视频流", 0x0369A1, 582, 258, 558, 198, &s_sys_net_lbl);
-    mk_sys_card(card, "Xiaozhi MCP 协议 & ESP-DL PIE 算力", 0x14804A, 0,   468, 558, 198, &s_sys_mcp_lbl);
-    mk_sys_card(card, "LVGL 9.6 矢量引擎与外设存储", 0x6D28D9, 582, 468, 558, 198, &s_sys_font_lbl);
+    mk_sys_card(card, "P4 双核 CPU 负载 & 崩溃黑匣子", 0xEC3B83, 0,   258, 558, 198, &s_sys_hw_lbl);
+    mk_sys_card(card, "FreeRTOS 任务栈高水位线 (HWM)", 0x0369A1, 582, 258, 558, 198, &s_sys_net_lbl);
+    mk_sys_card(card, "AI 全链路毫秒级时延剖析 (E2E)", 0x14804A, 0,   468, 558, 198, &s_sys_mcp_lbl);
+    mk_sys_card(card, "Wi-Fi 6 / 矢量字体 / 外设与存储", 0x6D28D9, 582, 468, 558, 198, &s_sys_font_lbl);
 }
 
 /* ==================== Public API ==================== */
@@ -1101,6 +1368,9 @@ void ui_tablet_os_open_cc(bool from_bottom)
     if (!s_cc_overlay || !s_cc_body) return;
     s_cc_open = true;
     s_cc_from_bot = from_bottom;
+    s_cc_sw_active = false;
+    s_cc_sw_done   = false;
+    s_cc_hf_prev   = -1;
     lv_obj_remove_flag(s_cc_overlay, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_cc_overlay);
     ui_anim_drawer_slide(s_cc_body, from_bottom ? 780 : -780, 0, false);
@@ -1116,6 +1386,9 @@ void ui_tablet_os_close_cc(void)
 {
     if (!s_cc_open) return;
     s_cc_open = false;
+    s_cc_sw_active = false;
+    s_cc_sw_done   = false;
+    s_cc_hf_drag   = false;
     ui_anim_drawer_slide(s_cc_body, 0, s_cc_from_bot ? 780 : -780, false);
     ui_anim_modal_close(s_cc_overlay);
 }
@@ -1198,15 +1471,18 @@ bool ui_tablet_os_any_app_open(void)
 
 void ui_tablet_os_tick(float chip_temp_c, uint32_t ui_fps)
 {
-    /* 0. Always feed real hardware telemetry into rolling LVGL 9 chart (1Hz) */
+    /* 0. Always feed real hardware telemetry into rolling LVGL 9 chart & 1Hz FreeRTOS profiler */
     static uint32_t s_last_chart_sec = 0;
     uint32_t now_sec = (uint32_t)(esp_timer_get_time() / 1000000ULL);
-    if (s_sys_chart && s_ser_temp && s_ser_fps && now_sec != s_last_chart_sec) {
+    if (now_sec != s_last_chart_sec) {
         s_last_chart_sec = now_sec;
-        int32_t tv = (int32_t)(chip_temp_c > 5.0f ? chip_temp_c : 38.0f);
-        int32_t fv = (int32_t)(ui_fps > 80U ? 80U : ui_fps);
-        lv_chart_set_next_value(s_sys_chart, s_ser_temp, tv);
-        lv_chart_set_next_value(s_sys_chart, s_ser_fps, fv);
+        sys_profiler_sample();
+        if (s_sys_chart && s_ser_temp && s_ser_fps) {
+            int32_t tv = (int32_t)(chip_temp_c > 5.0f ? chip_temp_c : 38.0f);
+            int32_t fv = (int32_t)(ui_fps > 80U ? 80U : ui_fps);
+            lv_chart_set_next_value(s_sys_chart, s_ser_temp, tv);
+            lv_chart_set_next_value(s_sys_chart, s_ser_fps, fv);
+        }
     }
 
     /* 0b. Update StandBy Ambient Clock when active */
@@ -1298,9 +1574,12 @@ void ui_tablet_os_tick(float chip_temp_c, uint32_t ui_fps)
             lv_label_set_text(s_cc_eng_lbl, is_muse ? "AI引擎: Muse" : "AI引擎: 小P 7B");
             lv_obj_set_style_bg_color(s_cc_eng_btn, lv_color_hex(is_muse ? 0xEC3B83 : 0x0A84FF), 0);
         }
-        if (s_cc_hf_btn && s_cc_hf_lbl) {
-            lv_label_set_text(s_cc_hf_lbl, hf ? "免按键声控: 开" : "免按键声控: 关");
-            lv_obj_set_style_bg_color(s_cc_hf_btn, lv_color_hex(hf ? 0x30D158 : 0x475569), 0);
+        if (s_cc_hf_btn && s_cc_hf_lbl && !s_cc_hf_drag) {
+            int hf_i = hf ? 1 : 0;
+            if (hf_i != s_cc_hf_prev) {
+                s_cc_hf_prev = hf_i;
+                cc_hf_apply_visual(hf, hf ? 100 : 0, false);
+            }
         }
         if (s_cb.get_brightness && s_cc_br_sld && !lv_obj_has_state(s_cc_br_sld, LV_STATE_PRESSED)) {
             int br = s_cb.get_brightness();
@@ -1410,55 +1689,82 @@ void ui_tablet_os_tick(float chip_temp_c, uint32_t ui_fps)
         }
     }
 
-    /* 4. Sync System Telemetry, ESP-IDF Diagnostics & Live Chart when open */
+    /* 4. Sync System Telemetry, FreeRTOS Dual-Core Profiler, E2E Latency & Blackbox when open */
     if (s_sys_modal && !lv_obj_has_flag(s_sys_modal, LV_OBJ_FLAG_HIDDEN)) {
-        float psram_free = (float)heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / (1024.0f * 1024.0f);
-        float psram_tot  = (float)heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / (1024.0f * 1024.0f);
-        uint32_t iram_kb = (uint32_t)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024U);
-        uint32_t min_iram_kb = (uint32_t)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024U);
-        unsigned tasks = (unsigned)uxTaskGetNumberOfTasks();
+        sys_profiler_snapshot_t prof;
+        sys_profiler_get_snapshot(&prof);
+        float psram_free = (float)prof.psram_free_kb / 1024.0f;
+        float psram_tot  = (float)prof.psram_total_kb / 1024.0f;
 
         if (s_sys_hw_lbl) {
-            char buf[280];
+            char buf[320];
             snprintf(buf, sizeof(buf),
-                     "温度: %.1f°C | 帧率: %lu FPS | FreeRTOS 任务: %u 个\n"
-                     "开机复位原因: %s | 2D PPA 加速: 已启用\n"
-                     "外部 PSRAM: %.1f / %.1f MB (200MHz)\n"
-                     "片内 SRAM: 剩余 %lu KB (历史最低 %lu KB)",
-                     (double)chip_temp_c, (unsigned long)ui_fps, tasks,
-                     reset_reason_zh(esp_reset_reason()),
-                     psram_free, psram_tot, (unsigned long)iram_kb, (unsigned long)min_iram_kb);
+                     "Core0: %u%% | Core1: %u%% | 温度 %.1f°C | %lu FPS\n"
+                     "片内SRAM: %luKB (最大块 %luKB · 碎片 %u%% · 最低 %luKB)\n"
+                     "外部PSRAM: %.1f / %.1f MB | FreeRTOS任务: %u 个\n"
+                     "黑匣子: 启动#%lu | %s | 异常%lu/WDT%lu/欠压%lu",
+                     (unsigned)prof.core0_cpu_pct, (unsigned)prof.core1_cpu_pct,
+                     (double)chip_temp_c, (unsigned long)ui_fps,
+                     (unsigned long)prof.iram_free_kb, (unsigned long)prof.iram_largest_kb,
+                     (unsigned)prof.iram_frag_pct, (unsigned long)prof.iram_min_kb,
+                     psram_free, psram_tot, (unsigned)prof.task_count,
+                     (unsigned long)prof.blackbox.boot_count,
+                     prof.blackbox.reset_reason_zh[0] ? prof.blackbox.reset_reason_zh : reset_reason_zh(esp_reset_reason()),
+                     (unsigned long)prof.blackbox.panic_count,
+                     (unsigned long)prof.blackbox.wdt_count,
+                     (unsigned long)prof.blackbox.brownout_count);
             lv_label_set_text(s_sys_hw_lbl, buf);
         }
 
-        net_status_t nst; net_manager_get_status(&nst);
-        char ip[16] = {0};
-        net_manager_get_active_ip(ip, sizeof(ip));
         if (s_sys_net_lbl) {
-            char buf[280];
-            snprintf(buf, sizeof(buf),
-                     "ESP32-C6 固件: v%s | SDIO 自愈: %u 次\n"
-                     "Wi-Fi 6: %s (%d dBm) | 有线: %s\n"
-                     "MJPEG 硬件视频流: http://%s:81/stream\n"
-                     "局域网网页后台: http://%s",
-                     nst.c6_fw_ver[0] ? nst.c6_fw_ver : "--", (unsigned)nst.c6_recoveries,
-                     nst.wifi_ip[0] ? nst.wifi_ip : "未连", (int)nst.wifi_rssi,
-                     nst.eth_ip[0] ? nst.eth_ip : "未插",
-                     ip[0] ? ip : "<IP>", ip[0] ? ip : "<等待联网>");
+            char buf[340] = {0};
+            size_t pos = 0;
+            int show = prof.top_task_count > 5 ? 5 : (int)prof.top_task_count;
+            if (show == 0) {
+                snprintf(buf, sizeof(buf), "正在采样 FreeRTOS 双核任务运行态与栈水位...");
+            } else {
+                for (int i = 0; i < show && pos + 60 < sizeof(buf); i++) {
+                    const profiler_task_info_t *ti = &prof.top_tasks[i];
+                    pos += (size_t)snprintf(buf + pos, sizeof(buf) - pos,
+                                            "%-12.12s C%d P%-2u CPU:%2u%% 栈余:%luB%s",
+                                            ti->name, ti->core_id < 0 ? 0 : (int)ti->core_id,
+                                            (unsigned)ti->priority, (unsigned)ti->cpu_pct,
+                                            (unsigned long)ti->stack_hwm_bytes,
+                                            (i + 1 < show) ? "\n" : "");
+                }
+            }
             lv_label_set_text(s_sys_net_lbl, buf);
         }
 
         face_who_status_t fst; face_who_get_status(&fst);
+        net_status_t nst; net_manager_get_status(&nst);
+        char ip[16] = {0};
+        net_manager_get_active_ip(ip, sizeof(ip));
         if (s_sys_mcp_lbl) {
-            char buf[280];
-            snprintf(buf, sizeof(buf),
-                     "Xiaozhi MCP 协议: POST http://%s/mcp (%d 工具)\n"
-                     "ESP-DL PIE 视觉算力: 均耗 %lu ms | 累计 %lu 帧\n"
-                     "ESP-WHO 人脸库: 已录 %d 人 | 迎宾触发 %lu 次\n"
-                     "支持 0ms 离线唤醒 + 16 条断网语音指令",
-                     ip[0] ? ip : "<IP>", mcp_server_get_tool_count(),
-                     (unsigned long)fst.avg_infer_ms, (unsigned long)fst.total_inferences,
-                     fst.enrolled_count, (unsigned long)fst.greet_seq);
+            char buf[320];
+            if (prof.last_e2e.seq > 0) {
+                snprintf(buf, sizeof(buf),
+                         "最近模式: %s (%s) | 累计流式 %lu 次\n"
+                         "首声 TTFA: %lu ms (均值 %lu ms) | ASR: %lu ms\n"
+                         "LLM首字: %lu ms | 首句TTS: %lu ms | 总耗: %lu ms\n"
+                         "MCP: %d工具 | ESP-WHO PIE: %lu ms (库%d人)",
+                         prof.last_e2e.streaming ? "单次流式边生边播" : "标准多模态链路",
+                         prof.last_e2e.model[0] ? prof.last_e2e.model : "xiaop",
+                         (unsigned long)prof.streaming_turns,
+                         (unsigned long)prof.last_e2e.ttfa_ms, (unsigned long)prof.avg_ttfa_ms,
+                         (unsigned long)prof.last_e2e.stt_ms,
+                         (unsigned long)prof.last_e2e.ttft_ms, (unsigned long)prof.last_e2e.tts_first_ms,
+                         (unsigned long)prof.last_e2e.total_ms,
+                         mcp_server_get_tool_count(), (unsigned long)fst.avg_infer_ms, fst.enrolled_count);
+            } else {
+                snprintf(buf, sizeof(buf),
+                         "单次流式语音管线已就绪 (WAV -> 流式PCM 边收边播)\n"
+                         "发起一次语音对话即可自动采样 ASR/TTFT/TTFA 时延\n"
+                         "Xiaozhi MCP: POST http://%s/mcp (%d 工具)\n"
+                         "ESP-WHO PIE: 均耗 %lu ms | 已录人脸 %d 人",
+                         ip[0] ? ip : "<IP>", mcp_server_get_tool_count(),
+                         (unsigned long)fst.avg_infer_ms, fst.enrolled_count);
+            }
             lv_label_set_text(s_sys_mcp_lbl, buf);
         }
 
@@ -1467,16 +1773,17 @@ void ui_tablet_os_tick(float chip_temp_c, uint32_t ui_fps)
             usb_msc_status_t msc; usb_msc_storage_get_status(&msc);
             sd_storage_status_t sd; sd_storage_get_status(&sd);
             camera_status_t cst; camera_engine_get_status(&cst);
-            char buf[280];
+            char buf[300];
             snprintf(buf, sizeof(buf),
-                     "字库: %s (%.2f MB PSRAM)\n"
-                     "动画: ThorVG Lottie 矢量光环 + iOS 手势控制中心\n"
-                     "硬件 ISP: %s | 照片归档: %s\n"
+                     "Wi-Fi 6: %s (%d dBm) | C6自愈: %u 次\n"
+                     "后台: http://%s | 流: :81/stream\n"
+                     "字库: %s (%.2f MB) | ISP: %s\n"
                      "外设: 鼠=%s 键=%s USB=%s TF=%s",
-                     ui_fonts_is_vector() ? "TinyTTF 矢量中文" : "后备字体",
+                     nst.wifi_ip[0] ? nst.wifi_ip : "未连", (int)nst.wifi_rssi, (unsigned)nst.c6_recoveries,
+                     ip[0] ? ip : "<IP>",
+                     ui_fonts_is_vector() ? "TinyTTF矢量" : "后备",
                      (double)ui_fonts_ttf_bytes() / (1024.0 * 1024.0),
                      camera_engine_get_isp_preset_name(cst.isp_preset),
-                     cst.last_saved_path[0] ? cst.last_saved_path : "内存缓存",
                      hid.mouse_connected ? "连" : "无",
                      hid.kbd_connected ? "连" : "无",
                      msc.mounted ? "挂" : "无",

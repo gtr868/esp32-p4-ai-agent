@@ -150,7 +150,7 @@ static lv_obj_t *mk_btn(lv_obj_t *parent, const char *txt, int32_t w, int32_t h,
 
 /* ==================== Build View 1: AIDA64 Esports PC Telemetry Sub-Screen ==================== */
 
-static lv_obj_t *mk_gauge_card(lv_obj_t *parent, const char *title, uint32_t accent_hex,
+static lv_obj_t *mk_gauge_card(lv_obj_t *parent, const char *title, uint32_t accent_hex, uint32_t track_hex,
                                int32_t x, int32_t y, int32_t w, int32_t h,
                                lv_obj_t **out_arc, lv_obj_t **out_val, lv_obj_t **out_sub)
 {
@@ -158,9 +158,9 @@ static lv_obj_t *mk_gauge_card(lv_obj_t *parent, const char *title, uint32_t acc
     lv_obj_set_size(c, w, h);
     lv_obj_set_pos(c, x, y);
     lv_obj_set_style_radius(c, 26, 0);
-    lv_obj_set_style_bg_color(c, lv_color_hex(0x131B2E), 0);
-    lv_obj_set_style_border_width(c, 2, 0);
-    lv_obj_set_style_border_color(c, lv_color_hex(0x1F2C48), 0);
+    lv_obj_set_style_bg_color(c, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_width(c, 1, 0);
+    lv_obj_set_style_border_color(c, lv_color_hex(0xE4E8F2), 0);
     lv_obj_set_style_pad_all(c, 16, 0);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -181,7 +181,7 @@ static lv_obj_t *mk_gauge_card(lv_obj_t *parent, const char *title, uint32_t acc
     lv_obj_remove_flag(arc, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_arc_width(arc, 16, LV_PART_MAIN);
     lv_obj_set_style_arc_width(arc, 16, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(arc, lv_color_hex(0x1E293B), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(arc, lv_color_hex(track_hex), LV_PART_MAIN);
     lv_obj_set_style_arc_color(arc, lv_color_hex(accent_hex), LV_PART_INDICATOR);
     lv_obj_set_style_arc_rounded(arc, true, LV_PART_MAIN);
     lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR);
@@ -189,13 +189,13 @@ static lv_obj_t *mk_gauge_card(lv_obj_t *parent, const char *title, uint32_t acc
     lv_obj_t *v = lv_label_create(arc);
     lv_label_set_text(v, "0%");
     lv_obj_set_style_text_font(v, ui_font_36(), 0);
-    lv_obj_set_style_text_color(v, lv_color_hex(0xF8FAFC), 0);
+    lv_obj_set_style_text_color(v, lv_color_hex(0x1B1F2E), 0);
     lv_obj_center(v);
 
     lv_obj_t *sub = lv_label_create(c);
     lv_label_set_text(sub, "等待电脑实时数据...");
     lv_obj_set_style_text_font(sub, ui_font_16(), 0);
-    lv_obj_set_style_text_color(sub, lv_color_hex(0x94A3B8), 0);
+    lv_obj_set_style_text_color(sub, lv_color_hex(0x64748B), 0);
     lv_obj_align(sub, LV_ALIGN_BOTTOM_MID, 0, -2);
 
     if (out_arc) *out_arc = arc;
@@ -209,8 +209,9 @@ static void build_pc_dashboard(lv_obj_t *scr)
     s_pc_dash = lv_obj_create(scr);
     lv_obj_set_size(s_pc_dash, lv_pct(100), lv_pct(100));
     lv_obj_set_pos(s_pc_dash, 0, 0);
-    lv_obj_set_style_bg_color(s_pc_dash, lv_color_hex(0x090E1A), 0);
-    lv_obj_set_style_bg_grad_color(s_pc_dash, lv_color_hex(0x12192D), 0);
+    /* Bright Pearl-Lavender Light Theme matching P4-Jarvis OS Desktop & Web Console */
+    lv_obj_set_style_bg_color(s_pc_dash, lv_color_hex(0xF3F5FB), 0);
+    lv_obj_set_style_bg_grad_color(s_pc_dash, lv_color_hex(0xF6EFFA), 0);
     lv_obj_set_style_bg_grad_dir(s_pc_dash, LV_GRAD_DIR_VER, 0);
     lv_obj_set_style_bg_opa(s_pc_dash, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_pc_dash, 0, 0);
@@ -220,44 +221,44 @@ static void build_pc_dashboard(lv_obj_t *scr)
     lv_obj_add_event_cb(s_pc_dash, swipe_back_dash_cb, LV_EVENT_GESTURE, NULL);
     lv_obj_add_flag(s_pc_dash, LV_OBJ_FLAG_HIDDEN);
 
-    /* Top Neon Header Bar (1236x56 at y=14) */
+    /* Top Pearl White Header Bar (1236x56 at y=14) */
     lv_obj_t *hdr = lv_obj_create(s_pc_dash);
     lv_obj_set_size(hdr, 1236, 56);
     lv_obj_align(hdr, LV_ALIGN_TOP_MID, 0, 14);
     lv_obj_set_style_radius(hdr, 20, 0);
-    lv_obj_set_style_bg_color(hdr, lv_color_hex(0x131B2E), 0);
+    lv_obj_set_style_bg_color(hdr, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_border_width(hdr, 1, 0);
-    lv_obj_set_style_border_color(hdr, lv_color_hex(0x253554), 0);
+    lv_obj_set_style_border_color(hdr, lv_color_hex(0xE4E8F2), 0);
     lv_obj_set_style_pad_hor(hdr, 18, 0);
     lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *ttl = lv_label_create(hdr);
     lv_label_set_text(ttl, "AIDA64 电脑性能副屏");
     lv_obj_set_style_text_font(ttl, ui_font_24(), 0);
-    lv_obj_set_style_text_color(ttl, lv_color_hex(0x38BDF8), 0);
+    lv_obj_set_style_text_color(ttl, lv_color_hex(0x1B1F2E), 0);
     lv_obj_align(ttl, LV_ALIGN_LEFT_MID, 0, 0);
 
     s_pc_sub_lbl = lv_label_create(hdr);
     lv_label_set_text(s_pc_sub_lbl, "等待电脑 8765 网关推送实时数据...");
     lv_obj_set_style_text_font(s_pc_sub_lbl, ui_font_16(), 0);
-    lv_obj_set_style_text_color(s_pc_sub_lbl, lv_color_hex(0x94A3B8), 0);
-    lv_obj_align(s_pc_sub_lbl, LV_ALIGN_LEFT_MID, 250, 1);
+    lv_obj_set_style_text_color(s_pc_sub_lbl, lv_color_hex(0x64748B), 0);
+    lv_obj_align(s_pc_sub_lbl, LV_ALIGN_LEFT_MID, 252, 1);
 
-    /* Right quick scene buttons + Back button */
-    mk_btn(hdr, "工作", 74, 36, 0x1E293B, 0x6366F1, 0xC7D2FE, ui_font_16(), scene_trigger_cb, (void *)"work", NULL);
+    /* Right Pastel Capsule Scene Buttons + Back Button */
+    mk_btn(hdr, "工作", 74, 36, 0xEEF2FF, 0x818CF8, 0x3730A3, ui_font_16(), scene_trigger_cb, (void *)"work", NULL);
     lv_obj_align(lv_obj_get_child(hdr, lv_obj_get_child_count(hdr) - 1), LV_ALIGN_RIGHT_MID, -310, 0);
-    mk_btn(hdr, "摸鱼", 74, 36, 0x1E293B, 0xEC3B83, 0xFBCFE8, ui_font_16(), scene_trigger_cb, (void *)"relax", NULL);
+    mk_btn(hdr, "摸鱼", 74, 36, 0xFFF0F6, 0xF9A8D4, 0xBE185D, ui_font_16(), scene_trigger_cb, (void *)"relax", NULL);
     lv_obj_align(lv_obj_get_child(hdr, lv_obj_get_child_count(hdr) - 1), LV_ALIGN_RIGHT_MID, -228, 0);
-    mk_btn(hdr, "晚安", 74, 36, 0x1E293B, 0x64748B, 0xCBD5E1, ui_font_16(), scene_trigger_cb, (void *)"goodnight", NULL);
+    mk_btn(hdr, "晚安", 74, 36, 0xF4F0FF, 0xC4B5FD, 0x6D28D9, ui_font_16(), scene_trigger_cb, (void *)"goodnight", NULL);
     lv_obj_align(lv_obj_get_child(hdr, lv_obj_get_child_count(hdr) - 1), LV_ALIGN_RIGHT_MID, -146, 0);
 
-    lv_obj_t *bk = mk_btn(hdr, "返回桌面", 124, 38, 0x3B1528, 0xEC3B83, 0xFDA4AF, ui_font_16(), pc_dash_close_cb, NULL, NULL);
+    lv_obj_t *bk = mk_btn(hdr, "返回桌面", 124, 38, 0xFFF1F3, 0xFDA4AF, 0xE11D48, ui_font_16(), pc_dash_close_cb, NULL, NULL);
     lv_obj_align(bk, LV_ALIGN_RIGHT_MID, 0, 0);
 
-    /* Row 1: 3 Giant Neon Ring Gauges (CPU / GPU / RAM) */
-    mk_gauge_card(s_pc_dash, "CPU 处理器负载", 0x38BDF8, 22,  84, 398, 294, &s_arc_cpu, &s_lbl_cpu_val, &s_lbl_cpu_sub);
-    lv_obj_t *gpu_card = mk_gauge_card(s_pc_dash, "GPU 独立显卡", 0xEC3B83, 441, 84, 398, 294, &s_arc_gpu, &s_lbl_gpu_val, &s_lbl_gpu_sub);
-    mk_gauge_card(s_pc_dash, "RAM 系统内存",   0xA855F7, 860, 84, 398, 294, &s_arc_ram, &s_lbl_ram_val, &s_lbl_ram_sub);
+    /* Row 1: 3 Pearl White Ring Gauge Cards (CPU / GPU / RAM) */
+    mk_gauge_card(s_pc_dash, "CPU 处理器负载", 0x0284C7, 0xE0F2FE, 22,  84, 398, 294, &s_arc_cpu, &s_lbl_cpu_val, &s_lbl_cpu_sub);
+    lv_obj_t *gpu_card = mk_gauge_card(s_pc_dash, "GPU 独立显卡", 0xEC3B83, 0xFCE7F3, 441, 84, 398, 294, &s_arc_gpu, &s_lbl_gpu_val, &s_lbl_gpu_sub);
+    mk_gauge_card(s_pc_dash, "RAM 系统内存",   0x7C3AED, 0xEDE9FE, 860, 84, 398, 294, &s_arc_ram, &s_lbl_ram_val, &s_lbl_ram_sub);
 
     /* Extra VRAM bar inside GPU card */
     s_bar_vram = lv_bar_create(gpu_card);
@@ -265,24 +266,24 @@ static void build_pc_dashboard(lv_obj_t *scr)
     lv_bar_set_range(s_bar_vram, 0, 100);
     lv_bar_set_value(s_bar_vram, 15, LV_ANIM_OFF);
     lv_obj_align(s_bar_vram, LV_ALIGN_BOTTOM_MID, 0, -26);
-    lv_obj_set_style_bg_color(s_bar_vram, lv_color_hex(0x1E293B), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_bar_vram, lv_color_hex(0xF472B6), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_bar_vram, lv_color_hex(0xFCE7F3), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_bar_vram, lv_color_hex(0xEC3B83), LV_PART_INDICATOR);
 
     /* Row 2 Left: Live Dual-Series CPU vs GPU Waveform Chart (790x388) */
     lv_obj_t *ccard = lv_obj_create(s_pc_dash);
     lv_obj_set_size(ccard, 790, 388);
     lv_obj_set_pos(ccard, 22, 394);
     lv_obj_set_style_radius(ccard, 26, 0);
-    lv_obj_set_style_bg_color(ccard, lv_color_hex(0x131B2E), 0);
-    lv_obj_set_style_border_width(ccard, 2, 0);
-    lv_obj_set_style_border_color(ccard, lv_color_hex(0x1F2C48), 0);
+    lv_obj_set_style_bg_color(ccard, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_width(ccard, 1, 0);
+    lv_obj_set_style_border_color(ccard, lv_color_hex(0xE4E8F2), 0);
     lv_obj_set_style_pad_all(ccard, 18, 0);
     lv_obj_remove_flag(ccard, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *ct = lv_label_create(ccard);
-    lv_label_set_text(ct, "实时负载趋势图   [天蓝: CPU 占用 %]   [霓虹粉: GPU 占用 %]");
+    lv_label_set_text(ct, "实时负载趋势图   [天蓝: CPU 占用 %]   [玫粉: GPU 占用 %]");
     lv_obj_set_style_text_font(ct, ui_font_20(), 0);
-    lv_obj_set_style_text_color(ct, lv_color_hex(0xE2E8F0), 0);
+    lv_obj_set_style_text_color(ct, lv_color_hex(0x1B1F2E), 0);
     lv_obj_align(ct, LV_ALIGN_TOP_LEFT, 0, 0);
 
     s_pc_chart = lv_chart_create(ccard);
@@ -292,14 +293,15 @@ static void build_pc_dashboard(lv_obj_t *scr)
     lv_chart_set_point_count(s_pc_chart, 30);
     lv_chart_set_range(s_pc_chart, LV_CHART_AXIS_PRIMARY_Y, 0, 100);
     lv_chart_set_div_line_count(s_pc_chart, 5, 6);
-    lv_obj_set_style_bg_color(s_pc_chart, lv_color_hex(0x0B1120), 0);
-    lv_obj_set_style_border_color(s_pc_chart, lv_color_hex(0x1E293B), 0);
+    lv_obj_set_style_bg_color(s_pc_chart, lv_color_hex(0xF8FAFC), 0);
+    lv_obj_set_style_border_color(s_pc_chart, lv_color_hex(0xE2E8F0), 0);
+    lv_obj_set_style_line_color(s_pc_chart, lv_color_hex(0xE2E8F0), LV_PART_MAIN);
     lv_obj_set_style_radius(s_pc_chart, 16, 0);
     lv_obj_set_style_line_width(s_pc_chart, 3, LV_PART_ITEMS);
     lv_obj_set_style_width(s_pc_chart, 0, LV_PART_INDICATOR);
     lv_obj_set_style_height(s_pc_chart, 0, LV_PART_INDICATOR);
 
-    s_ch_cpu = lv_chart_add_series(s_pc_chart, lv_color_hex(0x38BDF8), LV_CHART_AXIS_PRIMARY_Y);
+    s_ch_cpu = lv_chart_add_series(s_pc_chart, lv_color_hex(0x0284C7), LV_CHART_AXIS_PRIMARY_Y);
     s_ch_gpu = lv_chart_add_series(s_pc_chart, lv_color_hex(0xEC3B83), LV_CHART_AXIS_PRIMARY_Y);
     lv_chart_set_all_values(s_pc_chart, s_ch_cpu, 0);
     lv_chart_set_all_values(s_pc_chart, s_ch_gpu, 0);
@@ -309,28 +311,28 @@ static void build_pc_dashboard(lv_obj_t *scr)
     lv_obj_set_size(ncard, 426, 150);
     lv_obj_set_pos(ncard, 832, 394);
     lv_obj_set_style_radius(ncard, 26, 0);
-    lv_obj_set_style_bg_color(ncard, lv_color_hex(0x131B2E), 0);
-    lv_obj_set_style_border_width(ncard, 2, 0);
-    lv_obj_set_style_border_color(ncard, lv_color_hex(0x1F2C48), 0);
+    lv_obj_set_style_bg_color(ncard, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_width(ncard, 1, 0);
+    lv_obj_set_style_border_color(ncard, lv_color_hex(0xE4E8F2), 0);
     lv_obj_set_style_pad_all(ncard, 18, 0);
     lv_obj_remove_flag(ncard, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *nt = lv_label_create(ncard);
     lv_label_set_text(nt, "实时网络吞吐 (Windows 电脑)");
     lv_obj_set_style_text_font(nt, ui_font_16(), 0);
-    lv_obj_set_style_text_color(nt, lv_color_hex(0x94A3B8), 0);
+    lv_obj_set_style_text_color(nt, lv_color_hex(0x64748B), 0);
     lv_obj_align(nt, LV_ALIGN_TOP_LEFT, 0, 0);
 
     s_lbl_net_dn = lv_label_create(ncard);
     lv_label_set_text(s_lbl_net_dn, "下载: 0.0 KB/s");
     lv_obj_set_style_text_font(s_lbl_net_dn, ui_font_28(), 0);
-    lv_obj_set_style_text_color(s_lbl_net_dn, lv_color_hex(0x34D399), 0);
+    lv_obj_set_style_text_color(s_lbl_net_dn, lv_color_hex(0x16A34A), 0);
     lv_obj_align(s_lbl_net_dn, LV_ALIGN_TOP_LEFT, 0, 34);
 
     s_lbl_net_up = lv_label_create(ncard);
     lv_label_set_text(s_lbl_net_up, "上传: 0.0 KB/s");
     lv_obj_set_style_text_font(s_lbl_net_up, ui_font_24(), 0);
-    lv_obj_set_style_text_color(s_lbl_net_up, lv_color_hex(0xFBBF24), 0);
+    lv_obj_set_style_text_color(s_lbl_net_up, lv_color_hex(0xD97706), 0);
     lv_obj_align(s_lbl_net_up, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
     /* Row 2 Right Bottom: Foreground Window & Board Status Card (426x222) */
@@ -338,9 +340,9 @@ static void build_pc_dashboard(lv_obj_t *scr)
     lv_obj_set_size(icard, 426, 222);
     lv_obj_set_pos(icard, 832, 560);
     lv_obj_set_style_radius(icard, 26, 0);
-    lv_obj_set_style_bg_color(icard, lv_color_hex(0x131B2E), 0);
-    lv_obj_set_style_border_width(icard, 2, 0);
-    lv_obj_set_style_border_color(icard, lv_color_hex(0x1F2C48), 0);
+    lv_obj_set_style_bg_color(icard, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_width(icard, 1, 0);
+    lv_obj_set_style_border_color(icard, lv_color_hex(0xE4E8F2), 0);
     lv_obj_set_style_pad_all(icard, 18, 0);
     lv_obj_remove_flag(icard, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -349,11 +351,11 @@ static void build_pc_dashboard(lv_obj_t *scr)
     lv_label_set_long_mode(s_lbl_pc_info, LV_LABEL_LONG_WRAP);
     lv_label_set_text(s_lbl_pc_info, "电脑前台: 等待连接\n小P 芯片: --°C | -- FPS\n提示: 喊「你好小智」随时唤起 AI");
     lv_obj_set_style_text_font(s_lbl_pc_info, ui_font_20(), 0);
-    lv_obj_set_style_text_color(s_lbl_pc_info, lv_color_hex(0xE2E8F0), 0);
+    lv_obj_set_style_text_color(s_lbl_pc_info, lv_color_hex(0x1B1F2E), 0);
     lv_obj_set_style_text_line_space(s_lbl_pc_info, 6, 0);
     lv_obj_align(s_lbl_pc_info, LV_ALIGN_TOP_LEFT, 0, 0);
 
-    lv_obj_t *sc_btn = mk_btn(icard, "打开四端场景流台", 386, 48, 0x312E81, 0x818CF8, 0xE0E7FF,
+    lv_obj_t *sc_btn = mk_btn(icard, "打开四端场景流台", 386, 48, 0xEC3B83, 0xEC3B83, 0xFFFFFF,
                               ui_font_20(), open_scenes_from_dash_cb, NULL, NULL);
     lv_obj_align(sc_btn, LV_ALIGN_BOTTOM_MID, 0, 0);
 }
@@ -422,7 +424,7 @@ static void build_scene_studio(lv_obj_t *scr)
     static const sc_def_t scenes[4] = {
         { "work",      "科研", "一键工作模式", "电脑打开工作区与\n项目管理平台\n+ 25分专注番茄钟\n+ 播放专注轻音乐", 0xEEF2FF, 0x818CF8, 0x3730A3 },
         { "relax",     "刷剧", "一键摸鱼模式", "华为平板直开B站\n+ 电脑一键静音\n+ 小P切换柔和\n氛围待机屏保",       0xFFF0F6, 0xF472B6, 0xBE185D },
-        { "goodnight", "晚安", "一键晚安模式", "电脑息屏休眠\n+ 华为平板锁屏\n+ 15分助眠纯音乐\n+ 24%护眼时钟",   0xF1F5F9, 0x94A3B8, 0x1E293B },
+        { "goodnight", "晚安", "一键晚安模式", "电脑息屏休眠\n+ 华为平板锁屏\n+ 15分助眠纯音乐\n+ 24%护眼时钟",   0xF5F0FF, 0xA78BFA, 0x6D28D9 },
         { "care_msg",  "关心", "一键关心宝宝", "自动查郑州实时气温\n+ 拟好贴心加衣文案\n+ 大屏弹窗确认\n确认后再发微信", 0xFEF2F2, 0xFB7185, 0xE11D48 },
     };
 
@@ -683,10 +685,10 @@ void ui_proactive_tick(float p4_temp_c, uint32_t p4_fps)
         char buf[160];
         if (pc.online) {
             snprintf(buf, sizeof(buf), "%s · 实时同步中", pc.gpu_name[0] ? pc.gpu_name : "Windows PC");
-            lv_obj_set_style_text_color(s_pc_sub_lbl, lv_color_hex(0x34D399), 0);
+            lv_obj_set_style_text_color(s_pc_sub_lbl, lv_color_hex(0x16A34A), 0);
         } else {
             snprintf(buf, sizeof(buf), "等待电脑 8765 网关推送实时数据...");
-            lv_obj_set_style_text_color(s_pc_sub_lbl, lv_color_hex(0x94A3B8), 0);
+            lv_obj_set_style_text_color(s_pc_sub_lbl, lv_color_hex(0x64748B), 0);
         }
         lv_label_set_text(s_pc_sub_lbl, buf);
 

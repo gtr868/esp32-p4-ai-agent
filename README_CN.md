@@ -36,13 +36,15 @@
 
 ---
 
-## 实机与界面展示（浅色智行风 UI）
+## 实机与界面展示（v2.0 帧缓冲高清直出图集）
 
-| 10.1 寸大屏智控首页 (LVGL) | PC 端 AI Agent Web 控制台 |
+| 10.1 寸平板 OS 桌面（8大应用启动台 + 滑动声控） | iOS 18 液态玻璃控制中心（上下滑关闭 + 实时遥测） |
 | :---: | :---: |
-| ![10.1寸大屏智控首页](docs/images/ui_home.png) | ![PC端AI Agent控制台](docs/images/ui_web_console.png) |
-| **多步自主操控 Agent（视觉看屏 + 工具调用）** | **10.1 寸真机实拍 · 4G 射频雷达实验室** |
-| ![自主操控Agent演示](docs/images/ui_agent_tools.jpg) | ![4G射频雷达实拍](docs/images/hardware_rf_radar.jpg) |
+| ![10.1寸平板OS桌面](docs/images/ui_home.png) | ![iOS 18液态玻璃控制中心](docs/images/ui_control_center.png) |
+| **AIDA64 电脑性能副屏（CPU/RTX 4060/网速）** | **FreeRTOS 双核负载、栈高水位线与崩溃黑匣子** |
+| ![AIDA64电脑性能副屏](docs/images/ui_aida64.png) | ![FreeRTOS双核系统遥测](docs/images/ui_sys_profiler.png) |
+| **Proactive OS 主动中枢网页端（四端场景 + 长期记忆）** | **ESP32-S3 4G LTE 被动射频雷达实验室** |
+| ![Proactive OS网页中枢](docs/images/ui_proactive_web.png) | ![4G LTE射频雷达](docs/images/ui_rf_radar.png) |
 
 ---
 
@@ -103,15 +105,15 @@ python server.py --open-ui --demo
 
 ---
 
-## 实测性能指标
+## 实测性能指标（真机实测）
 
 | 关键维度 | 实测表现 | 说明 |
 | :--- | :--- | :--- |
-| **本地唤醒词快筛** | **~100 ms** | 离线 `sherpa-onnx` 中文语音快筛 + 0 ms 预缓存问候语音 |
-| **热启动语音合成 (TTS)** | **15 – 50 ms** | 常驻子进程 `speech_worker.py`，较冷启动提速约 **40×** |
+| **全链路流式语音首声延迟 (TTFA)** | **537 – 659 ms** | 单次 Chunked Binary TLV 流式边生边播（从 3.5s 串行请求直降 5×+）：ASR `123–134 ms` + LLM 首字 `175–198 ms` + 首句 TTS `15–29 ms` |
+| **本地唤醒词快筛** | **~100 ms** | 离线 `sherpa-onnx` / 端侧 ESP-SR WakeNet9 + 0 ms 预缓存问候语音 |
 | **本地 `xiaop-7b` 推理速度** | **~50 tokens/s** | RTX 4060 Laptop (8GB) + Ollama 运行 `Q4_K_M`（4.7 GB），0 API 费用 |
 | **摄像头硬件 ISP 取景** | **~34.6 fps** (800×640) | OV5647 2-Lane MIPI-CSI → PSRAM 三缓冲 → 硬件 ISP，JPEG 编码约 13 ms |
-| **板端内存余量** | **~16.5 MB 空闲 PSRAM** | 10.1" LVGL + Wi-Fi 6 + 音视频 + 摄像头全开状态下稳定运行 |
+| **板端底层实时遥测** | **32 个 FreeRTOS 任务** | 双核 CPU 负载、任务栈高水位线 (HWM)、SRAM 碎片率与崩溃黑匣子（`sys_profiler.c`） |
 
 ---
 
@@ -177,8 +179,8 @@ python server.py --open-ui   # 启动网关 (:8765) 并打开 Web 控制台
 
 - [x] **v1.0**：ESP32-P4 10.1" 浅色 LVGL 中控、OV5647 硬件 ISP、ES8311 全双工语音、PC Agent 网关、Qwen2.5-7B LoRA (SFT+DPO) 与预编译合并固件
 - [x] **v1.1**：标准 **MCP 硬件服务端**（`mcp_server.py`）、**免硬件 `--demo` 模拟器**（`demo_board.py`）、浏览器在线刷机页与 CI 自动化单元测试
-- [x] **v2.0（已同步源码）**：iOS 液态玻璃平板 OS（`ui_tablet_os.c`）、2D PPA + ThorVG Lottie + TinyTTF、主动智能 Proactive OS & AIDA64 电脑监控副屏（`proactive_os.c/.py`）、端侧 ESP-WHO 人脸识别（`face_who.cpp`）、ESP-SR WakeNet9+MultiNet7 离线语音（`offline_sr.c`）、板端原生 MCP（`main/mcp_server.c`）与 Wi-Fi DPP 扫码配网
-- [ ] **v2.1**：完成 v2.0 内部 SRAM 调优并发布 v2.0 预编译合并固件 + 多尺寸屏幕适配 + Web 控制台一键 OTA 升级
+- [x] **v2.0**：iOS 18 液态玻璃平板 OS（`ui_tablet_os.c`，上滑关闭 + 物理滑块声控）、2D PPA + ThorVG Lottie + TinyTTF、**单次流式边生边播（首声 TTFA 537–659 ms）**、**FreeRTOS 双核 Profiler 与崩溃黑匣子（`sys_profiler.c`）**、主动智能 Proactive OS & AIDA64 副屏、端侧 ESP-WHO 人脸识别、ESP-SR WakeNet9+MultiNet7、板端原生 20 工具 MCP 及 ESP32-S3 4G 雷达实测闭环
+- [ ] **v2.1**：4.3" / 7" / 10.1" 多分辨率板卡配置 + Web 控制台一键 OTA 升级
 
 ---
 

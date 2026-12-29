@@ -36,10 +36,13 @@ if os.name == "nt" and not os.environ.get("SSL_CERT_FILE"):
     except Exception:
         pass
 
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MUSE_SDK_SRC = os.environ.get(
     "MUSE_SDK_SRC",
-    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "muse-gadget-sdk", "linux", "src")),
+    os.path.join(_PROJECT_ROOT, "muse-gadget-sdk", "linux", "src"),
 )
+if not os.path.isdir(MUSE_SDK_SRC):
+    MUSE_SDK_SRC = os.path.abspath(os.path.join(_PROJECT_ROOT, "..", "muse-gadget-sdk", "linux", "src"))
 if os.path.isdir(MUSE_SDK_SRC) and MUSE_SDK_SRC not in sys.path:
     sys.path.insert(0, MUSE_SDK_SRC)
 

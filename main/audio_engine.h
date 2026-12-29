@@ -134,6 +134,14 @@ void audio_engine_stop(void);
 esp_err_t audio_stream_update(uint32_t session, const char *action, const int16_t *samples, size_t count);
 
 /**
+ * @brief Ultra-low-latency Chunked Streaming TTS API (60ms jitter prebuffer, zero-drop backpressure,
+ *        full-duplex barge-in safe) reusing the PSRAM RingBuffer for <800ms TTFA voice interaction.
+ */
+esp_err_t audio_engine_tts_stream_begin(uint32_t session);
+esp_err_t audio_engine_tts_stream_feed(uint32_t session, const int16_t *samples, size_t count);
+void audio_engine_tts_stream_finish(uint32_t session, bool drain_wait);
+
+/**
  * @brief Set hardware ES8311 speaker volume (0..100).
  */
 void audio_engine_set_volume(int vol);

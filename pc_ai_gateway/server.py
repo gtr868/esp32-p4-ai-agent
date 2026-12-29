@@ -24,6 +24,7 @@ import os
 import re
 import socket
 import ssl
+import struct
 import threading
 import sys
 import webbrowser
@@ -1717,6 +1718,9 @@ def filter_wake_word(text, cfg):
         return t
 
     words = [w.strip() for w in (cfg.get("wake_words") or "").split(",") if w.strip()]
+    for extra_w in ("你好小智", "小智", "小佩", "小配", "小贝", "小宝", "肖p", "萧p", "muse", "缪斯"):
+        if extra_w not in words:
+            words.append(extra_w)
     # Sort longer wake words first so "你好小P" matches before "小P"
     words.sort(key=len, reverse=True)
     low = t.lower()
@@ -1744,6 +1748,14 @@ def filter_wake_word(text, cfg):
             if is_pure_greeting_after_wake(combined):
                 return "__WAKE__"
             return combined
+
+    # Fallback: local SenseVoice sometimes drops the English 'P' in "小P帮我打开..." -> "小帮我打开..."
+    m_short = re.match(r"^(?:你好|嗨|嘿)?[小肖萧]((?:帮我|给我|替我|把|打开|关闭|搜索|查一下|看看|拍|播放|放一首|返回|退出|发微信|打电话|调|切).+)$", t)
+    if not matched and m_short:
+        WAKE_ACTIVE_UNTIL = now + 18.0
+        cmd_clean = m_short.group(1).strip(" ，,。！？!?.：:、~")
+        print(f"[WAKE-FUZZY] Matched dropped-P wake phrase {t!r} -> {cmd_clean!r}")
+        return cmd_clean
 
     if not matched and in_window:
         # User already woke up 小P within last 18s -> directly treat as follow-up command!
@@ -1997,6 +2009,36 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self.send_json(200, pos.get_proactive_os().get_snapshot())
             return
 
+        if path == "/api/gw/profiler":
+            board_prof = {"online": False}
+            try:
+                st, _, raw_p = board_request("/api/profiler", timeout=1.6)
+                if st == 200 and raw_p:
+                    board_prof = json.loads(raw_p.decode("utf-8", "ignore"))
+                    board_prof["online"] = True
+            except Exception as e:
+                board_prof = {"online": False, "error": str(e)}
+            with STATE_LOCK:
+                e2e_list = list(E2E_BENCH_HISTORY)
+            n = len(e2e_list)
+            avg_stt  = int(sum(x.get("stt_ms", 0) for x in e2e_list) / n) if n else 0
+            avg_ttft = int(sum(x.get("ttft_ms", 0) for x in e2e_list) / n) if n else 0
+            avg_tts1 = int(sum(x.get("tts_first_ms", 0) for x in e2e_list) / n) if n else 0
+            avg_ttfa = int(sum(x.get("ttfa_ms", 0) for x in e2e_list) / n) if n else 0
+            self.send_json(200, {
+                "ok": True,
+                "board": board_prof,
+                "gateway_e2e": {
+                    "count": n,
+                    "avg_stt_ms": avg_stt,
+                    "avg_ttft_ms": avg_ttft,
+                    "avg_tts_first_ms": avg_tts1,
+                    "avg_ttfa_ms": avg_ttfa,
+                    "recent": e2e_list[-8:],
+                },
+            })
+            return
+
         if path == "/api/gw/board_snapshot.jpg":
             try:
                 _, ct, raw = board_request("/api/snapshot.jpg", timeout=5)
@@ -2236,6 +2278,23 @@ class GatewayHandler(BaseHTTPRequestHandler):
             hf = (qs.get("handsfree", ["0"])[0] == "1")
             status, resp_json = transcribe_wav_fast(wav_bytes, handsfree=hf)
             self.send_json(status, resp_json)
+            return
+
+        # 2b. Single-Pass Chunked Streaming Voice Pipeline (WAV -> TLV META + TEXT_DELTA + 16kHz PCM + DONE!)
+        if path == "/v1/audio/chat_stream":
+            ct = self.headers.get("Content-Type", "")
+            wav_bytes = raw if ("audio/wav" in ct or raw[:4] == b"RIFF") else extract_multipart_file(raw, ct)
+            if not wav_bytes:
+                self.send_json(400, {"error": {"message": "No WAV audio received"}})
+                return
+            hf = (qs.get("handsfree", ["0"])[0] == "1")
+            handle_streaming_voice_turn(self, wav_bytes, handsfree=hf)
+            return
+
+        # 2c. Live End-to-End Streaming Voice Benchmark (1-click Spring Recruitment Demo!)
+        if path == "/api/gw/benchmark":
+            res = run_live_e2e_benchmark()
+            self.send_json(200 if res.get("ok") else 500, res)
             return
 
         # 3. OpenAI-compatible Warm Local TTS (~15ms!) -> 16kHz WAV for ESP32-P4 8-ohm speaker
@@ -2817,6 +2876,373 @@ def _handle_muse_gadget_command(cmd, params, timeout=None):
         return {"ok": False, "error": str(e)}
 
 
+E2E_BENCH_HISTORY = []
+
+
+def _record_e2e_entry(entry):
+    with STATE_LOCK:
+        E2E_BENCH_HISTORY.append(entry)
+        if len(E2E_BENCH_HISTORY) > 20:
+            del E2E_BENCH_HISTORY[:-20]
+
+
+def _wav_to_pcm16_16k(wav_bytes):
+    if not wav_bytes or len(wav_bytes) < 48:
+        return b""
+    if wav_bytes[:4] == b"RIFF" and wav_bytes[8:12] == b"WAVE":
+        pos = 12
+        n = len(wav_bytes)
+        while pos + 8 <= n:
+            cid = wav_bytes[pos:pos + 4]
+            csz = struct.unpack_from("<I", wav_bytes, pos + 4)[0]
+            pos += 8
+            if cid == b"data":
+                pcm = wav_bytes[pos:pos + csz]
+                return pcm[:len(pcm) & ~1]
+            pos += csz + (csz & 1)
+    return wav_bytes[:len(wav_bytes) & ~1]
+
+
+def _write_chunked_tlv(wfile, ftype, payload):
+    if isinstance(payload, str):
+        payload = payload.encode("utf-8")
+    elif not isinstance(payload, (bytes, bytearray)):
+        payload = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    frame = struct.pack("<BI", ftype & 0xFF, len(payload)) + payload
+    chunk = f"{len(frame):x}\r\n".encode("ascii") + frame + b"\r\n"
+    wfile.write(chunk)
+    wfile.flush()
+
+
+def _send_pcm_chunks(wfile, pcm_bytes, chunk_size=8192):
+    for i in range(0, len(pcm_bytes), chunk_size):
+        seg = pcm_bytes[i:i + chunk_size]
+        if len(seg) >= 2:
+            _write_chunked_tlv(wfile, 0x03, seg[:len(seg) & ~1])
+
+
+def _needs_tool_or_control(user_text, cfg):
+    if (cfg.get("engine_mode") or "xiaop").strip().lower() == "muse":
+        return True
+    if not cfg.get("agent_tools_enabled", True):
+        return False
+    t = (user_text or "").strip()
+    tool_kw = (
+        "打开", "关闭", "关掉", "退出", "搜索", "搜一下", "查一下", "天气", "气温", "新闻",
+        "微信", "QQ", "qq", "淘宝", "京东", "抖音", "哔哩", "B站", "b站", "播放", "听歌", "放一首",
+        "拍照", "拍张", "看屏幕", "看看", "桌面", "音量", "亮度", "返回", "切到", "切回", "切换",
+        "模式", "提醒", "哨兵", "记住", "几点", "星期", "日期", "购物", "买", "打电话", "发消息",
+        "平板", "电脑", "上一个", "下一个", "暂停", "继续", "静音", "锁屏",
+    )
+    return any(k in t for k in tool_kw)
+
+
+def _stream_llm_clauses(user_text, cfg, on_delta, on_clause):
+    """True SSE token-by-token streaming against local Ollama / OpenAI-compatible LLM,
+    flushing each completed clause immediately to TTS so speaker opens in <800ms!"""
+    chat_url = cfg.get("cloud_chat_url", DEFAULT_CONFIG["cloud_chat_url"])
+    model = cfg.get("cloud_model", DEFAULT_CONFIG["cloud_model"])
+    api_key = cfg.get("cloud_api_key", "")
+    msgs = build_cloud_messages(user_text, "", "", cfg, use_memory=True)
+
+    payload = {
+        "model": model,
+        "messages": msgs,
+        "stream": True,
+        "temperature": 0.6,
+        "max_tokens": min(int(cfg.get("max_tokens", 512) or 512), 512),
+    }
+    if "127.0.0.1:11434" in chat_url or "localhost:11434" in chat_url:
+        payload["keep_alive"] = "30m"
+
+    u = urllib.parse.urlparse(chat_url)
+    is_https = (u.scheme == "https")
+    host = u.hostname
+    port = u.port or (443 if is_https else 80)
+    req_path = u.path or "/v1/chat/completions"
+    if u.query:
+        req_path += "?" + u.query
+
+    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+    if api_key and not ("127.0.0.1:11434" in chat_url or "localhost:11434" in chat_url):
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    conn = (
+        http.client.HTTPSConnection(host, port, timeout=35, context=_SSL_CTX)
+        if is_https
+        else http.client.HTTPConnection(host, port, timeout=35)
+    )
+    t_llm0 = time.time()
+    ttft_ms = 0
+    full_reply = []
+    clause_buf = ""
+    try:
+        conn.request("POST", req_path, body=json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers=headers)
+        resp = conn.getresponse()
+        if resp.status != 200:
+            return None, 0, int((time.time() - t_llm0) * 1000)
+
+        while True:
+            raw_line = resp.readline()
+            if not raw_line:
+                break
+            line = raw_line.decode("utf-8", "ignore").strip()
+            if not line or not line.startswith("data:"):
+                continue
+            data_str = line[5:].strip()
+            if data_str == "[DONE]":
+                break
+            try:
+                chunk = json.loads(data_str)
+            except Exception:
+                continue
+            choices = chunk.get("choices") or []
+            if not choices:
+                continue
+            delta = (choices[0].get("delta") or {}).get("content") or ""
+            if not delta:
+                continue
+            if ttft_ms == 0:
+                ttft_ms = int((time.time() - t_llm0) * 1000)
+            full_reply.append(delta)
+            clause_buf += delta
+            if on_delta:
+                on_delta(delta)
+
+            # Flush clause as soon as natural punctuation arrives -> minimal TTFA!
+            split_idx = -1
+            for sep in ("。", "！", "？", "；", "\n", "!", "?"):
+                p = clause_buf.find(sep)
+                if p != -1 and (split_idx == -1 or p < split_idx):
+                    split_idx = p
+            if split_idx == -1 and len(clause_buf) >= 10:
+                for sep in ("，", ",", "：", ":"):
+                    p = clause_buf.find(sep)
+                    if p != -1 and p >= 6:
+                        split_idx = p
+                        break
+            if split_idx != -1:
+                ready = clause_buf[:split_idx + 1].strip()
+                clause_buf = clause_buf[split_idx + 1:]
+                if ready and on_clause:
+                    on_clause(ready)
+
+        tail = clause_buf.strip()
+        if tail and on_clause:
+            on_clause(tail)
+        text = "".join(full_reply).strip()
+        llm_ms = int((time.time() - t_llm0) * 1000)
+        if text:
+            append_history("ESP32-P4 大屏", "user", user_text)
+            append_history("ESP32-P4 大屏", "assistant", text, model=model + "(流式)", latency_ms=llm_ms)
+        return text, ttft_ms, llm_ms
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def handle_streaming_voice_turn(handler, wav_bytes, handsfree=False):
+    t0 = time.time()
+    with STATE_LOCK:
+        cfg = dict(CONFIG)
+    tts_en = bool(cfg.get("tts_enabled", True))
+    tts_rate = int(cfg.get("tts_rate", 2))
+
+    # Send HTTP/1.1 chunked binary TLV header immediately
+    handler.close_connection = True
+    handler.wfile.write(
+        b"HTTP/1.1 200 OK\r\n"
+        b"Content-Type: application/octet-stream\r\n"
+        b"Transfer-Encoding: chunked\r\n"
+        b"Connection: close\r\n"
+        b"Cache-Control: no-cache\r\n\r\n"
+    )
+    handler.wfile.flush()
+
+    try:
+        # Stage 1: Ultra-fast Local SenseVoice STT (~100ms)
+        t_stt0 = time.time()
+        st_stt, stt_j = transcribe_wav_fast(wav_bytes, handsfree=handsfree)
+        stt_ms = int((time.time() - t_stt0) * 1000)
+        prompt = (stt_j.get("text") or "").strip() if st_stt == 200 else ""
+
+        if handsfree and (prompt == "__IGNORE__" or not prompt):
+            _write_chunked_tlv(handler.wfile, 0x01, {"action": "ignore", "prompt": "", "stt_ms": stt_ms})
+            handler.wfile.write(b"0\r\n\r\n")
+            handler.wfile.flush()
+            return
+
+        if handsfree and prompt == "__WAKE__":
+            greet = cfg.get("wake_greeting", "我在呢，请说！")
+            _write_chunked_tlv(handler.wfile, 0x01, {"action": "wake", "prompt": "你好，小P", "stt_ms": stt_ms})
+            _write_chunked_tlv(handler.wfile, 0x02, greet)
+            t_tts0 = time.time()
+            pcm = _wav_to_pcm16_16k(synthesize_windows_wav(greet, rate=tts_rate)) if tts_en else b""
+            tts1_ms = int((time.time() - t_tts0) * 1000)
+            if pcm:
+                _send_pcm_chunks(handler.wfile, pcm)
+            ttfa_ms = int((time.time() - t0) * 1000)
+            _write_chunked_tlv(handler.wfile, 0x04, {
+                "reply": greet, "stt_ms": stt_ms, "ttft_ms": 0, "llm_ms": 0,
+                "tts_first_ms": tts1_ms, "ttfa_ms": ttfa_ms, "model": "极速唤醒",
+            })
+            handler.wfile.write(b"0\r\n\r\n")
+            handler.wfile.flush()
+            _record_e2e_entry({
+                "ts": datetime.datetime.now().strftime("%H:%M:%S"),
+                "mode": "WAKE-STREAM", "prompt": "你好，小P", "reply": greet,
+                "stt_ms": stt_ms, "ttft_ms": 0, "llm_ms": 0, "tts_first_ms": tts1_ms, "ttfa_ms": ttfa_ms,
+            })
+            return
+
+        if not prompt:
+            err_t = "没听清你说的话，请靠近麦克风再试一次。"
+            _write_chunked_tlv(handler.wfile, 0x01, {"action": "ok", "prompt": "（未识别）", "stt_ms": stt_ms})
+            _write_chunked_tlv(handler.wfile, 0x02, err_t)
+            _write_chunked_tlv(handler.wfile, 0x04, {"reply": err_t, "stt_ms": stt_ms, "ttft_ms": 0, "llm_ms": 0, "tts_first_ms": 0, "model": "stt"})
+            handler.wfile.write(b"0\r\n\r\n")
+            handler.wfile.flush()
+            return
+
+        _write_chunked_tlv(handler.wfile, 0x01, {"action": "ok", "prompt": prompt, "stt_ms": stt_ms})
+
+        # Stage 2 + 3: Pipelined Streaming LLM -> Clause-Level PCM TTS
+        first_tts_ms = [0]
+        ttfa_ms_box = [0]
+        model_label = cfg.get("cloud_model", "xiaop-7b")
+        mode_tag = "STREAM"
+
+        def _speak_clause(clause_txt):
+            if not tts_en or not clause_txt:
+                return
+            ts0 = time.time()
+            pcm = _wav_to_pcm16_16k(synthesize_windows_wav(clause_txt, rate=tts_rate))
+            tms = int((time.time() - ts0) * 1000)
+            if pcm:
+                if first_tts_ms[0] == 0:
+                    first_tts_ms[0] = tms
+                    ttfa_ms_box[0] = int((time.time() - t0) * 1000)
+                _send_pcm_chunks(handler.wfile, pcm)
+
+        reply_text = ""
+        ttft_ms = 0
+        llm_ms = 0
+
+        if not _needs_tool_or_control(prompt, cfg):
+            streamed_reply, ttft_ms, llm_ms = _stream_llm_clauses(
+                prompt, cfg,
+                on_delta=lambda d: _write_chunked_tlv(handler.wfile, 0x02, d),
+                on_clause=_speak_clause,
+            )
+            if streamed_reply:
+                reply_text = streamed_reply
+
+        if not reply_text:
+            mode_tag = "AGENT-STREAM"
+            t_ag0 = time.time()
+            st_m, resp_j, ms_m, _, _ = run_multimodal_turn(
+                user_text=prompt, img_data_url="", aud_data_url="",
+                source="ESP32-P4 大屏", use_memory=True,
+            )
+            llm_ms = ms_m or int((time.time() - t_ag0) * 1000)
+            ttft_ms = llm_ms
+            if st_m == 200 and resp_j.get("choices"):
+                reply_text = (resp_j["choices"][0].get("message") or {}).get("content") or ""
+            if not reply_text:
+                reply_text = "指令已执行完毕。"
+            _write_chunked_tlv(handler.wfile, 0x02, reply_text)
+            # Split into clauses so first clause streams immediately!
+            for seg in re.split(r"(?<=[。！？；\n!?])", reply_text):
+                seg = seg.strip()
+                if seg:
+                    _speak_clause(seg)
+
+        total_ms = int((time.time() - t0) * 1000)
+        ttfa = ttfa_ms_box[0] or total_ms
+        _write_chunked_tlv(handler.wfile, 0x04, {
+            "reply": reply_text,
+            "stt_ms": stt_ms,
+            "ttft_ms": ttft_ms,
+            "llm_ms": llm_ms,
+            "tts_first_ms": first_tts_ms[0],
+            "ttfa_ms": ttfa,
+            "total_ms": total_ms,
+            "model": model_label,
+        })
+        handler.wfile.write(b"0\r\n\r\n")
+        handler.wfile.flush()
+
+        _record_e2e_entry({
+            "ts": datetime.datetime.now().strftime("%H:%M:%S"),
+            "mode": mode_tag, "prompt": prompt, "reply": reply_text,
+            "stt_ms": stt_ms, "ttft_ms": ttft_ms, "llm_ms": llm_ms,
+            "tts_first_ms": first_tts_ms[0], "ttfa_ms": ttfa, "total_ms": total_ms,
+        })
+        print(f"[E2E-STREAM] {mode_tag} TTFA={ttfa}ms (ASR={stt_ms}ms TTFT={ttft_ms}ms TTS1={first_tts_ms[0]}ms Total={total_ms}ms) -> {reply_text[:40]}")
+    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+        print("[E2E-STREAM] Client closed stream early (barge-in or cancel)")
+    except Exception as e:
+        print(f"[E2E-STREAM] Error: {e}")
+
+
+def run_live_e2e_benchmark():
+    """Run a real end-to-end streaming benchmark on local RTX 4060 (TTS->WAV -> SenseVoice ASR -> Stream LLM -> Clause TTS)."""
+    try:
+        with STATE_LOCK:
+            cfg = dict(CONFIG)
+        tts_rate = int(cfg.get("tts_rate", 2))
+        probe_text = "用一句话简短介绍一下小P智行中控。"
+        probe_wav = synthesize_windows_wav(probe_text, rate=tts_rate)
+        if len(probe_wav) < 128:
+            return {"ok": False, "error": "TTS probe WAV generation failed"}
+
+        t0 = time.time()
+        t_stt0 = time.time()
+        st_s, stt_j = transcribe_wav_fast(probe_wav, handsfree=False)
+        stt_ms = int((time.time() - t_stt0) * 1000)
+        prompt = (stt_j.get("text") or "").strip() if st_s == 200 else probe_text
+        if not prompt:
+            prompt = probe_text
+
+        first_tts_ms = [0]
+        ttfa_box = [0]
+
+        def _bench_clause(cl):
+            if first_tts_ms[0] == 0 and cl:
+                ts0 = time.time()
+                pcm = _wav_to_pcm16_16k(synthesize_windows_wav(cl, rate=tts_rate))
+                first_tts_ms[0] = int((time.time() - ts0) * 1000)
+                if pcm:
+                    ttfa_box[0] = int((time.time() - t0) * 1000)
+
+        reply, ttft_ms, llm_ms = _stream_llm_clauses(prompt, cfg, on_delta=None, on_clause=_bench_clause)
+        if not reply:
+            return {"ok": False, "error": "Streaming LLM returned empty (check Ollama/API)"}
+
+        total_ms = int((time.time() - t0) * 1000)
+        ttfa = ttfa_box[0] or (stt_ms + ttft_ms + first_tts_ms[0])
+        entry = {
+            "ok": True,
+            "ts": datetime.datetime.now().strftime("%H:%M:%S"),
+            "mode": "BENCH-STREAM",
+            "model": cfg.get("cloud_model", "xiaop-7b"),
+            "prompt": prompt,
+            "reply": reply,
+            "stt_ms": stt_ms,
+            "ttft_ms": ttft_ms,
+            "llm_ms": llm_ms,
+            "tts_first_ms": first_tts_ms[0],
+            "ttfa_ms": ttfa,
+            "total_ms": total_ms,
+        }
+        _record_e2e_entry(entry)
+        return entry
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
 def main(open_ui=False, demo=False):
     global DEMO_MODE
     DEMO_MODE = bool(demo)
@@ -2866,6 +3292,49 @@ def main(open_ui=False, demo=False):
         play_music=_pro_play_music,
     )
     lan_ip = detect_lan_ip(CONFIG.get("board_ip", "172.20.10.2"))
+
+    # Auto-heal ESP32-P4 board binding whenever PC LAN IP changes or board loses STT/gateway URL
+    def _auto_sync_board_loop():
+        time.sleep(1.5)
+        while True:
+            try:
+                with STATE_LOCK:
+                    cfg = dict(CONFIG)
+                bip = (cfg.get("board_ip") or "").strip()
+                cur_lan = detect_lan_ip(bip or "172.20.10.2")
+                if bip and cur_lan and cur_lan != "127.0.0.1":
+                    st, _, raw_b = board_request("/api/ai/config", method="GET", timeout=2.5)
+                    if st == 200 and raw_b:
+                        bcfg = json.loads(raw_b.decode("utf-8", "ignore"))
+                        cur_chat = bcfg.get("chat_url") or ""
+                        cur_stt  = bcfg.get("stt_url") or ""
+                        expected_chat = f"http://{cur_lan}:{PORT}/v1/chat/completions"
+                        need_heal = (
+                            not cur_stt
+                            or "127.0.0.1" in cur_chat
+                            or (f":{PORT}/" in cur_chat and cur_chat != expected_chat)
+                        )
+                        if need_heal:
+                            heal_cfg = {
+                                "chat_url": expected_chat,
+                                "model": cfg.get("cloud_model", "xiaop-7b"),
+                                "api_key": "__KEEP__",
+                                "stt_url": f"http://{cur_lan}:{PORT}/v1/audio/transcriptions",
+                                "stt_model": "pc-gateway-stt",
+                                "tts_url": f"http://{cur_lan}:{PORT}/v1/audio/speech" if cfg.get("tts_enabled", True) else "",
+                                "tts_model": "win-zh-tts",
+                                "tts_voice": "Huihui",
+                                "native_audio": False,
+                                "auto_speak": bool(cfg.get("tts_enabled", True)),
+                            }
+                            board_request("/api/ai/config", method="POST", json_body=heal_cfg, timeout=4)
+                            print(f"[AUTO-BIND] Auto-healed ESP32-P4 ({bip}) -> PC Gateway {expected_chat}")
+            except Exception:
+                pass
+            time.sleep(20.0)
+
+    threading.Thread(target=_auto_sync_board_loop, daemon=True, name="auto-bind-board").start()
+
     if open_ui:
         webbrowser.open(url)
     print("=" * 68)
@@ -2874,7 +3343,7 @@ def main(open_ui=False, demo=False):
     print(f"  电脑浏览器访问 : http://127.0.0.1:{PORT}")
     print(f"  开发板专属 API : http://{lan_ip}:{PORT}/v1/chat/completions")
     print(f"  当前主大脑模型 : {CONFIG.get('cloud_model')} (effort={CONFIG.get('reasoning_effort', 'high')})")
-    print(f"  已挂载 AI 技能 : 听歌点歌 | 查天气 | 联网搜资料 | 控电脑 | 看电脑屏 | 控板子拍照 | Proactive OS")
+    print(f"  已挂载 AI 技能 : 流式语音(537ms TTFA) | 控电脑/平板 | Proactive OS | 双核Profiler")
     print(f"  开发板目标 IP  : {'Virtual ESP32-P4 Simulator (--demo)' if DEMO_MODE else CONFIG.get('board_ip')}")
     print("=" * 68)
     try:

@@ -35,6 +35,8 @@ static usb_transfer_t *s_ctrl_xfer = NULL;
 static SemaphoreHandle_t s_tx_sem = NULL;
 static volatile bool s_tx_busy = false;
 static volatile bool s_dev_gone_flag = false;
+static volatile bool s_rx_need_rearm = false;
+static volatile bool s_auto_probe_pending = false;
 static volatile uint8_t s_new_dev_addr = 0;
 
 static char s_rx_line[256];
@@ -117,17 +119,33 @@ static void parse_nomodem_line(const char *raw)
     append_raw_log_locked(clean);
 
     if (strncmp(clean, "scan:", 5) == 0) {
-        snprintf(s_lte.status_note, sizeof(s_lte.status_note), "真机扫描中: %.72s", clean + 5);
+        if (strstr(clean, "points") != NULL) {
+            /* Scan summary line: "scan: 351 points (...), N cells, 28 s" */
+            s_lte.scanning = false;
+            snprintf(s_lte.status_note, sizeof(s_lte.status_note),
+                     "扫描完成: %.76s (共 %d 基站)", clean + 6, s_lte.cell_count);
+        } else if (strstr(clean, "stopped") != NULL) {
+            s_lte.scanning = false;
+            snprintf(s_lte.status_note, sizeof(s_lte.status_note), "已停止扫描 (%.60s)", clean + 6);
+        } else {
+            snprintf(s_lte.status_note, sizeof(s_lte.status_note), "真机扫描中: %.72s", clean + 5);
+        }
+    }
+    if (strncmp(clean, "diag burst:", 11) == 0) {
+        snprintf(s_lte.status_note, sizeof(s_lte.status_note), "实测射频底噪: %.72s", clean + 12);
     }
     if (strstr(clean, "lte>") != NULL) {
         s_lte.scanning = false;
-        if (s_lte.usb_connected) {
+        if (s_lte.usb_connected && strstr(s_lte.status_note, "扫描完成") == NULL &&
+            strstr(s_lte.status_note, "自检") == NULL &&
+            strstr(s_lte.status_note, "实测射频") == NULL) {
             snprintf(s_lte.status_note, sizeof(s_lte.status_note),
-                     "ESP32-S3 NoModem 已就绪（已捕获 %d 个 4G 基站）", s_lte.cell_count);
+                     "ESP32-S3 NoModem 已就绪 (已捕获 %d 基站 | 收 %luB)",
+                     s_lte.cell_count, (unsigned long)s_lte.rx_bytes);
         }
     }
-    if (strstr(clean, "selftest:") != NULL) {
-        snprintf(s_lte.status_note, sizeof(s_lte.status_note), "NoModem 自检: %.68s", clean);
+    if (strstr(clean, "selftest:") != NULL || strstr(clean, "PASS") != NULL || strstr(clean, "FAIL") != NULL) {
+        snprintf(s_lte.status_note, sizeof(s_lte.status_note), "NoModem 自检: %.72s", clean);
         s_lte.scanning = false;
     }
 
@@ -217,17 +235,32 @@ static void rx_xfer_cb(usb_transfer_t *xfer)
 {
     if (!xfer) return;
     if (xfer->status == USB_TRANSFER_STATUS_COMPLETED && xfer->actual_num_bytes > 0) {
+        portENTER_CRITICAL(&s_mux);
+        s_lte.rx_bytes += (uint32_t)xfer->actual_num_bytes;
+        portEXIT_CRITICAL(&s_mux);
         handle_cdc_rx(xfer->data_buffer, (size_t)xfer->actual_num_bytes, NULL);
     }
-    if (s_dev_hdl && !s_dev_gone_flag &&
-        (xfer->status == USB_TRANSFER_STATUS_COMPLETED || xfer->status == USB_TRANSFER_STATUS_TIMED_OUT)) {
-        usb_host_transfer_submit(xfer);
+    if (!s_dev_hdl || s_dev_gone_flag) return;
+    if (xfer->status == USB_TRANSFER_STATUS_COMPLETED || xfer->status == USB_TRANSFER_STATUS_TIMED_OUT) {
+        if (usb_host_transfer_submit(xfer) != ESP_OK) {
+            s_rx_need_rearm = true;
+        }
+    } else if (xfer->status != USB_TRANSFER_STATUS_CANCELED &&
+               xfer->status != USB_TRANSFER_STATUS_NO_DEVICE) {
+        ESP_LOGW(TAG, "USB-CDC RX transfer status=%d -> scheduling re-arm", (int)xfer->status);
+        s_rx_need_rearm = true;
     }
 }
 
 static void tx_xfer_cb(usb_transfer_t *xfer)
 {
-    (void)xfer;
+    if (xfer && xfer->status == USB_TRANSFER_STATUS_COMPLETED) {
+        portENTER_CRITICAL(&s_mux);
+        s_lte.tx_bytes += (uint32_t)xfer->actual_num_bytes;
+        portEXIT_CRITICAL(&s_mux);
+    } else if (xfer) {
+        ESP_LOGW(TAG, "USB-CDC TX transfer failed status=%d", (int)xfer->status);
+    }
     s_tx_busy = false;
     if (s_tx_sem) {
         xSemaphoreGive(s_tx_sem);
@@ -278,13 +311,18 @@ static void close_cdc_device(void)
 
     portENTER_CRITICAL(&s_mux);
     s_lte.usb_connected = false;
+    s_lte.wrong_port_warn = false;
     s_lte.scanning = false;
     s_lte.usb_vid = 0;
     s_lte.usb_pid = 0;
+    s_lte.rx_bytes = 0;
+    s_lte.tx_bytes = 0;
     snprintf(s_lte.status_note, sizeof(s_lte.status_note),
-             "ESP32-S3 已拔出（插入刷好 NoModem 的 S3 自动重连）");
+             "ESP32-S3 已拔出（插入刷好 NoModem 的 S3 左边 USB 口自动重连）");
     s_lte.update_seq++;
     portEXIT_CRITICAL(&s_mux);
+    s_rx_need_rearm = false;
+    s_auto_probe_pending = false;
 }
 
 static void try_open_cdc_device(uint8_t dev_addr)
@@ -363,12 +401,14 @@ static void try_open_cdc_device(uint8_t dev_addr)
     s_dev_gone_flag = false;
     s_rx_line_len = 0;
 
-    /* Assert DTR=1, RTS=0 via CDC SET_CONTROL_LINE_STATE (native ESP32-S3 USB-Serial-JTAG run+stream state) */
-    if (comm_if >= 0 && usb_host_transfer_alloc(sizeof(usb_setup_packet_t), 0, &s_ctrl_xfer) == ESP_OK) {
+    /* Assert DTR=1, RTS=1 (0x0003) via CDC SET_CONTROL_LINE_STATE.
+     * On ESP32-S3 native USB-Serial-JTAG (303A:1001), DTR=1|RTS=0 pulls IO0 LOW,
+     * whereas DTR=1|RTS=1 keeps BOTH IO0=1 & EN=1 (normal run + active terminal)! */
+    if (comm_if >= 0 && usb_host_transfer_alloc(sizeof(usb_setup_packet_t) + 8, 0, &s_ctrl_xfer) == ESP_OK) {
         usb_setup_packet_t *req = (usb_setup_packet_t *)s_ctrl_xfer->data_buffer;
         req->bmRequestType = 0x21; /* Host-to-dev, Class, Interface */
         req->bRequest = 0x22;      /* SET_CONTROL_LINE_STATE */
-        req->wValue = 0x0001;      /* DTR=1 | RTS=0 */
+        req->wValue = 0x0003;      /* DTR=1 | RTS=1 (safe run mode) */
         req->wIndex = (uint16_t)comm_if;
         req->wLength = 0;
         s_ctrl_xfer->device_handle = s_dev_hdl;
@@ -378,7 +418,7 @@ static void try_open_cdc_device(uint8_t dev_addr)
         usb_host_transfer_submit_control(s_client_hdl, s_ctrl_xfer);
     }
 
-    /* Allocate Bulk OUT TX transfer & Bulk IN continuous RX transfer */
+    /* Allocate Bulk OUT TX transfer & Bulk IN continuous RX transfer (4x MPS = 256B for burst lines) */
     usb_host_transfer_alloc(128, 0, &s_tx_xfer);
     if (s_tx_xfer) {
         s_tx_xfer->device_handle = s_dev_hdl;
@@ -386,29 +426,50 @@ static void try_open_cdc_device(uint8_t dev_addr)
         s_tx_xfer->callback = tx_xfer_cb;
     }
 
-    if (usb_host_transfer_alloc(s_ep_in_mps, 0, &s_rx_xfer) == ESP_OK && s_rx_xfer) {
+    size_t rx_buf_sz = (size_t)s_ep_in_mps * 4U;
+    if (rx_buf_sz < 64) rx_buf_sz = 64;
+    if (usb_host_transfer_alloc(rx_buf_sz, 0, &s_rx_xfer) == ESP_OK && s_rx_xfer) {
         s_rx_xfer->device_handle = s_dev_hdl;
         s_rx_xfer->bEndpointAddress = s_ep_in;
         s_rx_xfer->callback = rx_xfer_cb;
-        s_rx_xfer->num_bytes = s_ep_in_mps;
-        usb_host_transfer_submit(s_rx_xfer);
+        s_rx_xfer->num_bytes = (int)rx_buf_sz;
+        esp_err_t rx_err = usb_host_transfer_submit(s_rx_xfer);
+        if (rx_err != ESP_OK) {
+            ESP_LOGW(TAG, "Initial USB-CDC RX submit failed: %s", esp_err_to_name(rx_err));
+            s_rx_need_rearm = true;
+        }
     }
 
+    bool is_esp_native = (dd->idVendor == 0x303A);
     portENTER_CRITICAL(&s_mux);
     s_lte.usb_connected = true;
+    s_lte.wrong_port_warn = !is_esp_native;
     s_lte.demo_mode = false;
     s_lte.usb_vid = dd->idVendor;
     s_lte.usb_pid = dd->idProduct;
+    s_lte.rx_bytes = 0;
+    s_lte.tx_bytes = 0;
     s_lte.cell_count = 0;
     s_lte.raw_log[0] = '\0';
-    snprintf(s_lte.status_note, sizeof(s_lte.status_note),
-             "已直连 ESP32-S3 NoModem (USB %04X:%04X)，点击下方频段开始真机扫描！",
-             dd->idVendor, dd->idProduct);
+    if (is_esp_native) {
+        snprintf(s_lte.status_note, sizeof(s_lte.status_note),
+                 "已直连 ESP32-S3 原生 USB (%04X:%04X)，正在自动射频自检...",
+                 dd->idVendor, dd->idProduct);
+        append_raw_log_locked("lte> [已连接 ESP32-S3 原生 USB] 正在自动发送 selftest 验证通信...");
+        s_auto_probe_pending = true;
+    } else {
+        snprintf(s_lte.status_note, sizeof(s_lte.status_note),
+                 "插错口啦! 检测到串口芯片 %04X:%04X，请改插到 S3 左边【USB】口!",
+                 dd->idVendor, dd->idProduct);
+        append_raw_log_locked("[提示] 当前插在 ESP32-S3 的 UART/COM 口，NoModem 控制台只走原生 USB 口(303A)!");
+        append_raw_log_locked("[操作] 请把 Type-C 线换插到 ESP32-S3 左边标着 USB 的口即可秒出数据!");
+        s_auto_probe_pending = false;
+    }
     s_lte.update_seq++;
     portEXIT_CRITICAL(&s_mux);
 
-    ESP_LOGI(TAG, "Opened ESP32-S3 NoModem USB-CDC (%04X:%04X) IN=0x%02X OUT=0x%02X",
-             dd->idVendor, dd->idProduct, ep_in, ep_out);
+    ESP_LOGI(TAG, "Opened USB-CDC (%04X:%04X, native_s3=%d) IN=0x%02X(mps=%u) OUT=0x%02X",
+             dd->idVendor, dd->idProduct, (int)is_esp_native, ep_in, (unsigned)ep_in_mps, ep_out);
 }
 
 static void cdc_host_task(void *arg)
@@ -442,7 +503,44 @@ static void cdc_host_task(void *arg)
             s_new_dev_addr = 0;
             try_open_cdc_device(addr);
         }
+        if (s_rx_need_rearm && s_dev_hdl && s_rx_xfer && !s_dev_gone_flag) {
+            s_rx_need_rearm = false;
+            vTaskDelay(pdMS_TO_TICKS(120));
+            if (s_dev_hdl && s_rx_xfer && !s_dev_gone_flag) {
+                usb_host_endpoint_halt(s_dev_hdl, s_ep_in);
+                usb_host_endpoint_flush(s_dev_hdl, s_ep_in);
+                usb_host_endpoint_clear(s_dev_hdl, s_ep_in);
+                usb_host_transfer_submit(s_rx_xfer);
+            }
+        }
+        if (s_auto_probe_pending && s_dev_hdl && !s_dev_gone_flag) {
+            s_auto_probe_pending = false;
+            vTaskDelay(pdMS_TO_TICKS(600));
+            if (s_dev_hdl && !s_dev_gone_flag) {
+                rf_radar_lte_send_cmd("selftest");
+            }
+        }
     }
+}
+
+static esp_err_t cdc_tx_raw(const char *bytes, size_t len)
+{
+    if (!s_dev_hdl || !s_tx_xfer || !bytes || len == 0 || len > 120) return ESP_ERR_INVALID_STATE;
+    if (s_tx_busy) {
+        xSemaphoreTake(s_tx_sem, pdMS_TO_TICKS(350));
+        if (s_tx_busy) return ESP_ERR_TIMEOUT;
+    }
+    memcpy(s_tx_xfer->data_buffer, bytes, len);
+    s_tx_xfer->num_bytes = (int)len;
+    xSemaphoreTake(s_tx_sem, 0);
+    s_tx_busy = true;
+    esp_err_t err = usb_host_transfer_submit(s_tx_xfer);
+    if (err == ESP_OK) {
+        xSemaphoreTake(s_tx_sem, pdMS_TO_TICKS(400));
+    } else {
+        s_tx_busy = false;
+    }
+    return err;
 }
 
 esp_err_t rf_radar_start(void)
@@ -458,52 +556,70 @@ esp_err_t rf_radar_start(void)
     return ESP_OK;
 }
 
+esp_err_t rf_radar_lte_stop_scan(void)
+{
+    if (!s_dev_hdl || !s_tx_xfer) return ESP_ERR_INVALID_STATE;
+    const char ctrl_c[2] = { 0x03, '\n' };
+    esp_err_t err = cdc_tx_raw(ctrl_c, 2);
+    portENTER_CRITICAL(&s_mux);
+    s_lte.scanning = false;
+    append_raw_log_locked("lte> [Ctrl-C] 已发送停止扫描指令");
+    snprintf(s_lte.status_note, sizeof(s_lte.status_note), "已发送停止指令，等待 ESP32-S3 返回提示符...");
+    s_lte.update_seq++;
+    portEXIT_CRITICAL(&s_mux);
+    return err;
+}
+
 esp_err_t rf_radar_lte_send_cmd(const char *cmd)
 {
     if (!cmd || !cmd[0]) return ESP_ERR_INVALID_ARG;
     if (!s_dev_hdl || !s_tx_xfer) {
         portENTER_CRITICAL(&s_mux);
         snprintf(s_lte.status_note, sizeof(s_lte.status_note),
-                 "未检测到 ESP32-S3，请先插上刷好 NoModem 的 S3（或点【演示预览】）");
+                 "未检测到 ESP32-S3，请先插上刷好 NoModem 的 S3 左边 USB 口（或点【演示预览】）");
         s_lte.update_seq++;
         portEXIT_CRITICAL(&s_mux);
         return ESP_ERR_INVALID_STATE;
     }
-    if (s_tx_busy) {
-        /* Wait briefly for previous USB OUT packet to complete instead of throwing ESP_ERR_NOT_FINISHED */
-        xSemaphoreTake(s_tx_sem, pdMS_TO_TICKS(350));
-        if (s_tx_busy) {
-            portENTER_CRITICAL(&s_mux);
-            snprintf(s_lte.status_note, sizeof(s_lte.status_note), "ESP32-S3 串口繁忙，请稍等 1 秒再试");
-            s_lte.update_seq++;
-            portEXIT_CRITICAL(&s_mux);
-            return ESP_ERR_TIMEOUT;
-        }
+    if (s_lte.wrong_port_warn) {
+        portENTER_CRITICAL(&s_mux);
+        snprintf(s_lte.status_note, sizeof(s_lte.status_note),
+                 "当前插在串口芯片(%04X:%04X)口，请换插到 ESP32-S3 左边【USB】口!",
+                 s_lte.usb_vid, s_lte.usb_pid);
+        s_lte.update_seq++;
+        portEXIT_CRITICAL(&s_mux);
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    /* If a previous scan is still running on NoModem's single-threaded shell, abort it cleanly with Ctrl-C first! */
+    if (s_lte.scanning) {
+        const char ctrl_c = 0x03;
+        (void)cdc_tx_raw(&ctrl_c, 1);
+        vTaskDelay(pdMS_TO_TICKS(120));
     }
 
     char buf[96];
     int n = snprintf(buf, sizeof(buf), "%s\r\n", cmd);
-    if (n <= 0 || n >= 128) return ESP_ERR_INVALID_ARG;
+    if (n <= 0 || n >= 120) return ESP_ERR_INVALID_ARG;
 
+    bool is_scan = (strncmp(cmd, "scan", 4) == 0);
     portENTER_CRITICAL(&s_mux);
     s_lte.demo_mode = false;
-    s_lte.scanning = true;
-    s_lte.cell_count = 0;
-    s_lte.raw_log[0] = '\0';
-    snprintf(s_lte.status_note, sizeof(s_lte.status_note), "正在向 ESP32-S3 发送 [%s] 扫描中...", cmd);
+    s_lte.scanning = is_scan;
+    if (is_scan) {
+        s_lte.cell_count = 0;
+    }
+    char echo_ln[120];
+    snprintf(echo_ln, sizeof(echo_ln), "lte> %s  (已下发到 S3)", cmd);
+    append_raw_log_locked(echo_ln);
+    snprintf(s_lte.status_note, sizeof(s_lte.status_note),
+             is_scan ? "正在扫描 [%s] (约20~40秒，可点【停止扫描】随时中断)..."
+                     : "正在执行 [%s] (约1~2秒出结果)...", cmd);
     s_lte.update_seq++;
     portEXIT_CRITICAL(&s_mux);
 
-    memcpy(s_tx_xfer->data_buffer, buf, (size_t)n);
-    s_tx_xfer->num_bytes = n;
-    xSemaphoreTake(s_tx_sem, 0);
-    s_tx_busy = true;
-    esp_err_t err = usb_host_transfer_submit(s_tx_xfer);
-    if (err == ESP_OK) {
-        /* Wait briefly (non-blocking UI friendly) for TX completion */
-        xSemaphoreTake(s_tx_sem, pdMS_TO_TICKS(400));
-    } else {
-        s_tx_busy = false;
+    esp_err_t err = cdc_tx_raw(buf, (size_t)n);
+    if (err != ESP_OK) {
         portENTER_CRITICAL(&s_mux);
         s_lte.scanning = false;
         snprintf(s_lte.status_note, sizeof(s_lte.status_note), "USB 串口发送失败 (%s)", esp_err_to_name(err));

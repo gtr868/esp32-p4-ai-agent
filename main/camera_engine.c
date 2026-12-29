@@ -320,6 +320,8 @@ static void archive_jpeg_to_storage(const uint8_t *jpg, size_t len, uint32_t pho
     }
 }
 
+static bool s_csi_started = false;
+
 static esp_err_t set_hw_streaming(bool enable)
 {
     if (!s_sensor || !s_csi_ctlr) return ESP_ERR_INVALID_STATE;
@@ -333,26 +335,30 @@ static esp_err_t set_hw_streaming(bool enable)
         /* Drain stale semaphore signal */
         if (s_frame_sem) xSemaphoreTake(s_frame_sem, 0);
 
-        /* Enable ISP first so its internal async FIFO starts completely clean */
+        /* Keep ISP + CSI Bridge permanently armed once started!
+         * On ESP32-P4, calling esp_cam_ctlr_stop() + esp_isp_disable() leaves residual
+         * partial-frame state in the ISP/CSI async FIFO and causes an ISR storm
+         * ("ISP: fifo overflow") on the very first frame after restart. */
         if (s_isp_proc && !s_isp_enabled) {
             if (esp_isp_enable(s_isp_proc) == ESP_OK) {
                 s_isp_enabled = true;
             }
             vTaskDelay(pdMS_TO_TICKS(2));
         }
-
-        esp_err_t err = esp_cam_ctlr_start(s_csi_ctlr);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "esp_cam_ctlr_start failed: %s", esp_err_to_name(err));
-            return err;
+        if (!s_csi_started) {
+            esp_err_t err = esp_cam_ctlr_start(s_csi_ctlr);
+            if (err != ESP_OK) {
+                ESP_LOGE(TAG, "esp_cam_ctlr_start failed: %s", esp_err_to_name(err));
+                return err;
+            }
+            s_csi_started = true;
+            vTaskDelay(pdMS_TO_TICKS(2));
         }
-        vTaskDelay(pdMS_TO_TICKS(2));
 
         int on = 1;
-        err = esp_cam_sensor_ioctl(s_sensor, ESP_CAM_SENSOR_IOC_S_STREAM, &on);
+        esp_err_t err = esp_cam_sensor_ioctl(s_sensor, ESP_CAM_SENSOR_IOC_S_STREAM, &on);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "OV5647 stream ON failed: %s", esp_err_to_name(err));
-            esp_cam_ctlr_stop(s_csi_ctlr);
             return err;
         }
         lock_st();
@@ -361,16 +367,14 @@ static esp_err_t set_hw_streaming(bool enable)
         unlock_st();
         ESP_LOGI(TAG, "Camera Stream STARTED (800x640 RGB565)");
     } else {
+        /* Wait briefly for an end-of-frame boundary so OV5647 stops cleanly during V-blank */
+        if (s_frame_sem) {
+            xSemaphoreTake(s_frame_sem, pdMS_TO_TICKS(40));
+        }
         int off = 0;
         esp_cam_sensor_ioctl(s_sensor, ESP_CAM_SENSOR_IOC_S_STREAM, &off);
-        /* Let any in-flight frame finish cleanly before stopping CSI & ISP */
-        vTaskDelay(pdMS_TO_TICKS(35));
-        esp_cam_ctlr_stop(s_csi_ctlr);
-        if (s_isp_proc && s_isp_enabled) {
-            if (esp_isp_disable(s_isp_proc) == ESP_OK) {
-                s_isp_enabled = false;
-            }
-        }
+        vTaskDelay(pdMS_TO_TICKS(25));
+        /* Sensor is now silent (0 MB/s PSRAM traffic), while ISP+CSI DMA stay cleanly armed */
         lock_st();
         s_st.streaming = false;
         s_st.fps_x10 = 0;
@@ -624,7 +628,8 @@ static esp_err_t init_camera_hardware(void)
 
     /* 5. Create & Enable ESP32-P4 Hardware ISP (RAW8 GBRG -> RGB565 + Demosaic + Gamma + WBG/AWB + CCM) */
     esp_isp_processor_cfg_t isp_cfg = {
-        .clk_hz = 120 * 1000 * 1000,
+        .clk_hz = 160 * 1000 * 1000,
+        .clk_src = ISP_CLK_SRC_PLL160,
         .input_data_source = ISP_INPUT_DATA_SOURCE_CSI,
         .input_data_color_type = ISP_COLOR_RAW8,
         .output_data_color_type = ISP_COLOR_RGB565,

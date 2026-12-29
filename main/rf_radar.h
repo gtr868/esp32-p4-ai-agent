@@ -27,10 +27,13 @@ typedef struct {
 
 typedef struct {
     bool usb_connected;
+    bool wrong_port_warn;
     bool demo_mode;
     bool scanning;
     uint16_t usb_vid;
     uint16_t usb_pid;
+    uint32_t rx_bytes;
+    uint32_t tx_bytes;
     uint32_t update_seq;
     int cell_count;
     rf_lte_cell_t cells[RF_MAX_LTE_CELLS];
@@ -45,10 +48,15 @@ typedef struct {
 esp_err_t rf_radar_start(void);
 
 /**
- * @brief Send a NoModem CLI command (e.g. "scan 1", "scan 3", "scan 41", "scan", "selftest")
+ * @brief Send a NoModem CLI command (e.g. "scan 1", "scan 3", "diag 1850", "selftest")
  *        to the plugged-in ESP32-S3 over USB CDC-ACM.
  */
 esp_err_t rf_radar_lte_send_cmd(const char *cmd);
+
+/**
+ * @brief Send Ctrl-C (0x03) to immediately abort any ongoing NoModem scan.
+ */
+esp_err_t rf_radar_lte_stop_scan(void);
 
 /**
  * @brief Load realistic demo 4G LTE cell scan data for preview when ESP32-S3 is not yet plugged in.

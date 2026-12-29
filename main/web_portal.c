@@ -13,6 +13,8 @@
 #include "usb_hid_input.h"
 #include "usb_msc_storage.h"
 #include "sd_storage.h"
+#include "rf_radar.h"
+#include "sys_profiler.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -307,6 +309,68 @@ static esp_err_t read_req_body(httpd_req_t *req, char *buf, size_t max_len)
     return ESP_OK;
 }
 
+static esp_err_t profiler_get_handler(httpd_req_t *req)
+{
+    sys_profiler_snapshot_t p;
+    sys_profiler_get_snapshot(&p);
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddNumberToObject(root, "uptime_sec", (double)p.uptime_sec);
+    cJSON_AddNumberToObject(root, "core0_cpu_pct", p.core0_cpu_pct);
+    cJSON_AddNumberToObject(root, "core1_cpu_pct", p.core1_cpu_pct);
+    cJSON_AddNumberToObject(root, "task_count", p.task_count);
+    cJSON_AddNumberToObject(root, "iram_free_kb", (double)p.iram_free_kb);
+    cJSON_AddNumberToObject(root, "iram_largest_kb", (double)p.iram_largest_kb);
+    cJSON_AddNumberToObject(root, "iram_min_kb", (double)p.iram_min_kb);
+    cJSON_AddNumberToObject(root, "iram_frag_pct", p.iram_frag_pct);
+    cJSON_AddNumberToObject(root, "psram_free_kb", (double)p.psram_free_kb);
+    cJSON_AddNumberToObject(root, "psram_largest_kb", (double)p.psram_largest_kb);
+    cJSON_AddNumberToObject(root, "psram_total_kb", (double)p.psram_total_kb);
+    cJSON_AddNumberToObject(root, "e2e_samples", (double)p.e2e_samples);
+    cJSON_AddNumberToObject(root, "avg_ttfa_ms", (double)p.avg_ttfa_ms);
+    cJSON_AddNumberToObject(root, "avg_stt_ms", (double)p.avg_stt_ms);
+    cJSON_AddNumberToObject(root, "streaming_turns", (double)p.streaming_turns);
+
+    cJSON *e2e = cJSON_AddObjectToObject(root, "last_e2e");
+    cJSON_AddNumberToObject(e2e, "seq", (double)p.last_e2e.seq);
+    cJSON_AddNumberToObject(e2e, "stt_ms", (double)p.last_e2e.stt_ms);
+    cJSON_AddNumberToObject(e2e, "ttft_ms", (double)p.last_e2e.ttft_ms);
+    cJSON_AddNumberToObject(e2e, "llm_ms", (double)p.last_e2e.llm_ms);
+    cJSON_AddNumberToObject(e2e, "tts_first_ms", (double)p.last_e2e.tts_first_ms);
+    cJSON_AddNumberToObject(e2e, "ttfa_ms", (double)p.last_e2e.ttfa_ms);
+    cJSON_AddNumberToObject(e2e, "total_ms", (double)p.last_e2e.total_ms);
+    cJSON_AddBoolToObject(e2e, "streaming", p.last_e2e.streaming);
+    cJSON_AddBoolToObject(e2e, "barge_in", p.last_e2e.barge_in);
+    cJSON_AddStringToObject(e2e, "model", p.last_e2e.model);
+
+    cJSON *bb = cJSON_AddObjectToObject(root, "blackbox");
+    cJSON_AddNumberToObject(bb, "boot_count", (double)p.blackbox.boot_count);
+    cJSON_AddNumberToObject(bb, "panic_count", (double)p.blackbox.panic_count);
+    cJSON_AddNumberToObject(bb, "wdt_count", (double)p.blackbox.wdt_count);
+    cJSON_AddNumberToObject(bb, "brownout_count", (double)p.blackbox.brownout_count);
+    cJSON_AddNumberToObject(bb, "prev_uptime_sec", (double)p.blackbox.prev_uptime_sec);
+    cJSON_AddStringToObject(bb, "reset_reason", p.blackbox.reset_reason_zh);
+
+    cJSON *tasks = cJSON_AddArrayToObject(root, "tasks");
+    for (int i = 0; i < (int)p.top_task_count; i++) {
+        cJSON *t = cJSON_CreateObject();
+        cJSON_AddStringToObject(t, "name", p.top_tasks[i].name);
+        cJSON_AddNumberToObject(t, "core", p.top_tasks[i].core_id);
+        cJSON_AddNumberToObject(t, "prio", p.top_tasks[i].priority);
+        cJSON_AddNumberToObject(t, "cpu_pct", p.top_tasks[i].cpu_pct);
+        cJSON_AddNumberToObject(t, "stack_hwm_bytes", (double)p.top_tasks[i].stack_hwm_bytes);
+        cJSON_AddItemToArray(tasks, t);
+    }
+
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!out) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    esp_err_t res = httpd_resp_send(req, out, HTTPD_RESP_USE_STRLEN);
+    free(out);
+    return res;
+}
+
 static esp_err_t status_get_handler(httpd_req_t *req)
 {
     net_status_t st;
@@ -406,6 +470,18 @@ static esp_err_t status_get_handler(httpd_req_t *req)
     usb_msc_status_t msc_st;
     usb_msc_storage_get_status(&msc_st);
     cJSON_AddBoolToObject(root, "usb_msc_connected", msc_st.connected);
+
+    rf_lte_status_t lte_st;
+    rf_radar_lte_get_status(&lte_st);
+    cJSON_AddBoolToObject(root, "lte_connected", lte_st.usb_connected);
+    cJSON_AddBoolToObject(root, "lte_wrong_port", lte_st.wrong_port_warn);
+    cJSON_AddBoolToObject(root, "lte_scanning", lte_st.scanning);
+    cJSON_AddNumberToObject(root, "lte_vid", lte_st.usb_vid);
+    cJSON_AddNumberToObject(root, "lte_pid", lte_st.usb_pid);
+    cJSON_AddNumberToObject(root, "lte_rx_bytes", (double)lte_st.rx_bytes);
+    cJSON_AddNumberToObject(root, "lte_tx_bytes", (double)lte_st.tx_bytes);
+    cJSON_AddNumberToObject(root, "lte_cells", lte_st.cell_count);
+    cJSON_AddStringToObject(root, "lte_note", lte_st.status_note);
     cJSON_AddBoolToObject(root, "usb_msc_mounted", msc_st.mounted);
     cJSON_AddStringToObject(root, "usb_msc_vendor", msc_st.vendor);
     cJSON_AddStringToObject(root, "usb_msc_product", msc_st.product);
@@ -1629,6 +1705,7 @@ esp_err_t web_portal_start(const web_portal_callbacks_t *cbs)
     const httpd_uri_t uris[] = {
         { .uri = "/",                  .method = HTTP_GET,  .handler = index_get_handler,         .user_ctx = NULL },
         { .uri = "/api/status",        .method = HTTP_GET,  .handler = status_get_handler,        .user_ctx = NULL },
+        { .uri = "/api/profiler",      .method = HTTP_GET,  .handler = profiler_get_handler,      .user_ctx = NULL },
         { .uri = "/api/snapshot.jpg",  .method = HTTP_GET,  .handler = snapshot_get_handler,      .user_ctx = NULL },
         { .uri = "/api/live.jpg",      .method = HTTP_GET,  .handler = live_jpg_get_handler,      .user_ctx = NULL },
         { .uri = "/api/cam/stream",    .method = HTTP_GET,  .handler = cam_stream_redirect_handler,.user_ctx = NULL },
