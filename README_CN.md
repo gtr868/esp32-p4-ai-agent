@@ -163,15 +163,23 @@ idf.py build
 idf.py -p COM8 flash monitor
 ```
 
-### 启动 PC 网关与一键环境体检
+### 启动 PC 网关 / 原生 Windows 桌面客户端（推荐）
 
 ```bash
 cd pc_ai_gateway
 pip install -r requirements.txt
 copy config.example.json config.json
 python check_env.py          # 一键体检依赖、配置、Ollama 与开发板连通性
-python server.py --open-ui   # 启动网关 (:8765) 并打开 Web 控制台
 ```
+
+* **原生 Windows 桌面软件（无黑框、无浏览器地址栏、系统托盘常驻）**：
+  * 直接双击 **`pc_ai_gateway/小P智行中控.exe`**（或运行 `python desktop_app.py`，也支持加 `--demo` 免硬件试玩），基于 Edge WebView2 + 系统托盘 + 单实例唤醒，自动静默拉起 Ollama 与 AI 网关，点击关闭自动最小化到托盘后台守护 ESP32-P4；
+  * 右键运行 **`create_desktop_shortcut.ps1`** 可一键生成桌面快捷方式（自动绑定本机路径与定制图标）；
+  * 启动器源码 100% 开源（`desktop_app.py` + `desktop_launcher.cs`），运行 **`build_desktop_exe.bat`** 即可用 Windows 自带 `.NET csc.exe` 一键重新编译 `小P智行中控.exe`。
+* **浏览器 / 跨平台启动**：
+  ```bash
+  python server.py --open-ui   # 启动网关 (:8765) 并打开 Web 控制台
+  ```
 
 ---
 

@@ -168,15 +168,23 @@ idf.py build
 idf.py -p COM8 flash monitor
 ```
 
-### Launch PC Gateway & Environment Doctor
+### Launch PC Gateway, Native Windows Desktop App & Environment Doctor
 
 ```bash
 cd pc_ai_gateway
 pip install -r requirements.txt
 copy config.example.json config.json
 python check_env.py          # Verify dependencies, config, Ollama & board LAN reachability
-python server.py --open-ui   # Start gateway (:8765) & open Web Console
 ```
+
+* **Native Windows Desktop Client (Recommended on Windows)**:
+  * Double-click **`pc_ai_gateway/小P智行中控.exe`** (or run `python desktop_app.py`, supports `--demo` without hardware) — native Edge WebView2 window with zero browser chrome, auto-starts Ollama + Gateway silently, minimizes to the Windows System Tray with quick-action menu, and supports single-instance wake.
+  * Run `powershell -ExecutionPolicy Bypass -File create_desktop_shortcut.ps1` to generate a Desktop shortcut automatically.
+  * Source code is 100% open (`desktop_app.py` + `desktop_launcher.cs`); run `build_desktop_exe.bat` anytime to recompile `小P智行中控.exe` using Windows' built-in `.NET csc.exe`.
+* **Browser / Cross-Platform Mode**:
+  ```bash
+  python server.py --open-ui   # Start gateway (:8765) & open Web Console in browser
+  ```
 
 ---
 
@@ -202,7 +210,10 @@ esp32-p4-ai-agent/
 │   └── ai_brain.c / camera_engine.c / audio_engine.c / net_manager.c / web_portal.c / rf_radar.c
 ├── components/                 # Instructions for official Espressif AI components (esp-dl / esp-sr / face)
 ├── spiffs_data/                # Drop open-source CJK TTF here as zh.ttf for LVGL TinyTTF
-├── pc_ai_gateway/              # Python AI Agent gateway, Proactive OS, MCP server & simulator
+├── pc_ai_gateway/              # Python AI Agent gateway, Native Windows Desktop App, MCP & simulator
+│   ├── 小P智行中控.exe         # Native Windows launcher (compiled from desktop_launcher.cs, 137 KB)
+│   ├── desktop_app.py          # Edge WebView2 + System Tray native desktop client (supports --demo)
+│   ├── desktop_launcher.cs     # Open-source C# launcher + build_desktop_exe.bat & shortcut script
 │   ├── server.py               # Core HTTP/WebSocket gateway (:8765) with --demo support
 │   ├── proactive_os.py         # Win32 CPU/GPU/Net telemetry pusher, SQLite memory, watchers & macros
 │   ├── mcp_server.py           # Standard MCP (Model Context Protocol) hardware server (stdio)

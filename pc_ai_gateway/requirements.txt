@@ -4,5 +4,9 @@ numpy>=1.24.0
 certifi>=2024.0.0
 pyserial>=3.5
 
+# Native Windows Desktop Client (小P智行中控.exe / desktop_app.py)
+pywebview>=5.0; sys_platform == "win32"
+pystray>=0.19.5; sys_platform == "win32"
+
 # Optional: Offline fast Chinese STT & wake-word detection
 # sherpa-onnx>=1.10.0

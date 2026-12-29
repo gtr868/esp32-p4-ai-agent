@@ -13,6 +13,8 @@ All notable changes to **ESP32-P4 AI Agent (P4-Jarvis)** are documented in this 
   * Physical slide-to-unlock hands-free voice capsule (68% snap threshold), 5× faster touch/modal response, swipe-up close gesture for iOS 18 Liquid Glass Control Center, polished sleep theme colors, and auto `DTR=1|RTS=1` USB handshake + wrong-port guard for ESP32-S3 NoModem (`selftest: 30 cells, 0 wrong`).
 * **Direct Framebuffer v2.0 UI Showcase (`docs/images/`)**:
   * Replaced camera-glare photos with crystal-clear direct framebuffer captures (`ui_home.png`, `ui_control_center.png`, `ui_aida64.png`, `ui_sys_profiler.png`, `ui_proactive_web.png`, `ui_rf_radar.png`).
+* **Native Windows Desktop Client (`pc_ai_gateway/小P智行中控.exe`, `desktop_app.py`, `desktop_launcher.cs`)**:
+  * Open-sourced Edge WebView2 (`pywebview`) + System Tray (`pystray`) native Windows client with single-instance wake, silent Ollama & gateway startup, portable desktop shortcut generator (`create_desktop_shortcut.ps1`), and one-click C# rebuild script (`build_desktop_exe.bat`).
 * **Tablet-Grade iOS Liquid Glass OS (`main/ui_tablet_os.c`, `main/ui_proactive_views.c`, `main/ui_theme.c`, `main/lottie_assets.h`)**:
   * 2-page iOS Liquid Glass Control Center (swipe up/down), Day Pearl-White ↔ Night Dark-Glass themes, StandBy ambient clock, ESP32-P4 2D PPA acceleration, ThorVG + Lottie voice halo, and LVGL 9.6 TinyTTF vector Chinese font support.
 * **Proactive AI OS (`main/proactive_os.c/.h`, `pc_ai_gateway/proactive_os.py`)**:
