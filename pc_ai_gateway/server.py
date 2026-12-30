@@ -3293,10 +3293,52 @@ def main(open_ui=False, demo=False):
     )
     lan_ip = detect_lan_ip(CONFIG.get("board_ip", "172.20.10.2"))
 
-    # Auto-heal ESP32-P4 board binding whenever PC LAN IP changes or board loses STT/gateway URL
+    # Auto-discover & auto-heal ESP32-P4 board binding whenever board IP or PC LAN IP changes
+    def _discover_board_ip(cur_lan):
+        if not cur_lan or cur_lan == "127.0.0.1":
+            return None
+        parts = cur_lan.split(".")
+        if len(parts) != 4:
+            return None
+        prefix = ".".join(parts[:3])
+        cands = []
+        if prefix == "172.20.10":
+            cands = [f"172.20.10.{i}" for i in range(2, 15) if f"172.20.10.{i}" != cur_lan]
+        else:
+            try:
+                arp_out = subprocess.check_output(["arp", "-a"], text=True, errors="ignore", timeout=2)
+                for m in re.findall(r"\b(\d+\.\d+\.\d+\.\d+)\b", arp_out):
+                    if m.startswith(prefix + ".") and m != cur_lan and not m.endswith(".255") and not m.endswith(".1"):
+                        if m not in cands:
+                            cands.append(m)
+            except Exception:
+                pass
+        if not cands:
+            return None
+
+        found_ip = [None]
+        def _probe(ip_str):
+            if found_ip[0]:
+                return
+            try:
+                st_p, _, raw_p = _fast_http_request(f"http://{ip_str}/api/profiler", method="GET", timeout=1.2, keep_alive=False, retry=False)
+                if st_p == 200 and raw_p and b"core0_cpu_pct" in raw_p:
+                    found_ip[0] = ip_str
+            except Exception:
+                pass
+
+        threads = [threading.Thread(target=_probe, args=(ip,), daemon=True) for ip in cands[:24]]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=1.6)
+        return found_ip[0]
+
     def _auto_sync_board_loop():
         time.sleep(1.5)
+        miss_count = 0
         while True:
+            online = False
             try:
                 with STATE_LOCK:
                     cfg = dict(CONFIG)
@@ -3305,12 +3347,16 @@ def main(open_ui=False, demo=False):
                 if bip and cur_lan and cur_lan != "127.0.0.1":
                     st, _, raw_b = board_request("/api/ai/config", method="GET", timeout=2.5)
                     if st == 200 and raw_b:
+                        online = True
+                        miss_count = 0
                         bcfg = json.loads(raw_b.decode("utf-8", "ignore"))
                         cur_chat = bcfg.get("chat_url") or ""
                         cur_stt  = bcfg.get("stt_url") or ""
                         expected_chat = f"http://{cur_lan}:{PORT}/v1/chat/completions"
+                        expected_stt  = f"http://{cur_lan}:{PORT}/v1/audio/transcriptions"
                         need_heal = (
                             not cur_stt
+                            or cur_stt != expected_stt
                             or "127.0.0.1" in cur_chat
                             or (f":{PORT}/" in cur_chat and cur_chat != expected_chat)
                         )
@@ -3319,7 +3365,7 @@ def main(open_ui=False, demo=False):
                                 "chat_url": expected_chat,
                                 "model": cfg.get("cloud_model", "xiaop-7b"),
                                 "api_key": "__KEEP__",
-                                "stt_url": f"http://{cur_lan}:{PORT}/v1/audio/transcriptions",
+                                "stt_url": expected_stt,
                                 "stt_model": "pc-gateway-stt",
                                 "tts_url": f"http://{cur_lan}:{PORT}/v1/audio/speech" if cfg.get("tts_enabled", True) else "",
                                 "tts_model": "win-zh-tts",
@@ -3330,10 +3376,21 @@ def main(open_ui=False, demo=False):
                             board_request("/api/ai/config", method="POST", json_body=heal_cfg, timeout=4)
                             print(f"[AUTO-BIND] Auto-healed ESP32-P4 ({bip}) -> PC Gateway {expected_chat}")
             except Exception:
-                pass
-            time.sleep(20.0)
+                miss_count += 1
+                if miss_count >= 2:
+                    cur_lan = detect_lan_ip("172.20.10.1")
+                    new_ip = _discover_board_ip(cur_lan)
+                    if new_ip:
+                        with STATE_LOCK:
+                            CONFIG["board_ip"] = new_ip
+                            save_config(CONFIG)
+                        print(f"[AUTO-DISCOVER] Relocated ESP32-P4 on LAN -> {new_ip}!")
+                        miss_count = 0
+                        continue
+            time.sleep(18.0 if online else 6.0)
 
-    threading.Thread(target=_auto_sync_board_loop, daemon=True, name="auto-bind-board").start()
+    if not DEMO_MODE:
+        threading.Thread(target=_auto_sync_board_loop, daemon=True, name="auto-bind-board").start()
 
     if open_ui:
         webbrowser.open(url)
@@ -3343,7 +3400,7 @@ def main(open_ui=False, demo=False):
     print(f"  电脑浏览器访问 : http://127.0.0.1:{PORT}")
     print(f"  开发板专属 API : http://{lan_ip}:{PORT}/v1/chat/completions")
     print(f"  当前主大脑模型 : {CONFIG.get('cloud_model')} (effort={CONFIG.get('reasoning_effort', 'high')})")
-    print(f"  已挂载 AI 技能 : 流式语音(537ms TTFA) | 控电脑/平板 | Proactive OS | 双核Profiler")
+    print(f"  已挂载 AI 技能 : 流式语音(537ms TTFA) | 自动寻板 | Proactive OS | 双核Profiler")
     print(f"  开发板目标 IP  : {'Virtual ESP32-P4 Simulator (--demo)' if DEMO_MODE else CONFIG.get('board_ip')}")
     print("=" * 68)
     try:

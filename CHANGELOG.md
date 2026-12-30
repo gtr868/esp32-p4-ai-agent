@@ -2,6 +2,16 @@
 
 All notable changes to **ESP32-P4 AI Agent (P4-Jarvis)** are documented in this file.
 
+## [v2.0.1] - 2026-12-30
+
+### Fixed & Improved
+* **ESP32-C6 Wi-Fi Hotspot Stability & Resilient Auto-Reconnect (`main/net_manager.c`, `main/ai_brain.c`)**:
+  * Disabled Wi-Fi Modem Sleep power-save to eliminate `reason=205` ARP/TCP drops on mobile hotspots (e.g., iPhone `172.20.10.x`), and upgraded Wi-Fi reconnect from 5-retry bailout to persistent auto-recovery.
+* **Automatic LAN Board Relocation & Gateway Auto-Healing (`pc_ai_gateway/server.py`, `index.html`)**:
+  * Automatically discovers the ESP32-P4 on the local subnet when its DHCP IP changes, updates `config.json`, and heals board gateway bindings seamlessly.
+* **Portable Standalone Desktop Launcher `v2.0.0.0` (`pc_ai_gateway/desktop_launcher.cs`, `小P智行中控.exe`)**:
+  * Added Windows Assembly metadata (`2.0.0.0`), CLI argument passthrough (`--demo`), and smart portable `ResolveGatewayDir()` lookup (supports running directly from Desktop, `XIAOP_GATEWAY_DIR`, or inside `pc_ai_gateway/` with zero hardcoded user paths).
+
 ## [v2.0.0] - 2026-12-29
 
 ### Added & Verified on Hardware

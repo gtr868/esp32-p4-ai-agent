@@ -12,6 +12,7 @@
 #include "esp_log.h"
 #include "esp_check.h"
 #include "esp_event.h"
+#include "esp_timer.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
 #include "esp_wifi.h"
@@ -42,6 +43,7 @@ static bool s_wifi_inited = false;
 static bool s_sntp_inited = false;
 static bool s_auto_reconnect = false;
 static int s_retry_count = 0;
+static int64_t s_next_reconnect_us = 0;
 static esp_netif_t *s_wifi_netif = NULL;
 static esp_netif_t *s_eth_netif = NULL;
 static esp_eth_handle_t s_eth_handle = NULL;
@@ -259,14 +261,16 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         lock_state();
         s_status.wifi_ip[0] = '\0';
         s_status.wifi_rssi = 0;
-        if (s_auto_reconnect && s_retry_count < 5) {
+        if (s_auto_reconnect) {
             s_retry_count++;
+            int backoff_ms = (s_retry_count <= 2) ? 1500 : ((s_retry_count <= 5) ? 3500 : 7000);
+            s_next_reconnect_us = esp_timer_get_time() + (int64_t)backoff_ms * 1000LL;
             s_status.wifi_state = NET_WIFI_CONNECTING;
             snprintf(s_status.wifi_note, sizeof(s_status.wifi_note),
-                     "重连中 (%d/5)...", s_retry_count);
+                     "自动重连 #%d (码%d)...", s_retry_count, ev->reason);
             unlock_state();
-            esp_wifi_connect();
         } else {
+            s_next_reconnect_us = 0;
             s_status.wifi_state = NET_WIFI_READY;
             snprintf(s_status.wifi_note, sizeof(s_status.wifi_note),
                      "已断开 (码 %d)", ev->reason);
@@ -396,6 +400,9 @@ static void ip_event_handler(void *arg, esp_event_base_t base, int32_t id, void 
     if (id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *ev = (ip_event_got_ip_t *)data;
         s_retry_count = 0;
+        s_next_reconnect_us = 0;
+        /* Keep ESP32-C6 Wi-Fi radio awake (WIFI_PS_NONE) so iPhone hotspot / PC LAN never drops ARP or TCP */
+        esp_wifi_set_ps(WIFI_PS_NONE);
 
         wifi_ap_record_t ap = {0};
         int8_t rssi = 0;
@@ -557,6 +564,9 @@ static void init_wifi_hosted_c6(void)
         unlock_state();
         return;
     }
+    /* Disable modem sleep for ultra-low-latency LAN & iPhone hotspot stability */
+    esp_wifi_set_ps(WIFI_PS_NONE);
+    ESP_LOGI(TAG, "Wi-Fi Power-Save disabled (WIFI_PS_NONE) for zero-drop LAN/Hotspot");
 
     /* Query real ESP32-C6 co-processor firmware version over ESP-Hosted SDIO RPC */
     esp_hosted_coprocessor_fwver_t fw = {0};
@@ -758,6 +768,24 @@ static void net_worker_task(void *arg)
                     }
                     unlock_state();
                 }
+            }
+        }
+
+        /* Self-healing Wi-Fi reconnect watchdog (never permanently gives up after transient hotspot drops) */
+        if (s_wifi_inited && s_auto_reconnect) {
+            int64_t now_us = esp_timer_get_time();
+            bool need_reconn = false;
+            lock_state();
+            if (s_status.wifi_state != NET_WIFI_CONNECTED &&
+                s_next_reconnect_us > 0 && now_us >= s_next_reconnect_us &&
+                !s_status.scan_in_progress) {
+                s_next_reconnect_us = now_us + 8000000LL; /* safety re-arm if connect event stalls */
+                need_reconn = true;
+            }
+            unlock_state();
+            if (need_reconn) {
+                ESP_LOGI(TAG, "Wi-Fi Watchdog triggering auto-reconnect (attempt #%d)...", s_retry_count);
+                esp_wifi_connect();
             }
         }
 
